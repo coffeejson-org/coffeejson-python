@@ -1,0 +1,10 @@
+[tagpr]
+	releaseBranch = main
+	versionFile = pyproject.toml
+	vPrefix = false
+	# uv.lock states this package's version, and `uv sync --locked` fails when it lags.
+	postVersionCommand = uv lock
+	# Not generated: GitHub's notes list pull requests, and commits here go straight to main.
+	changelog = false
+	release = false
+	template = .github/tagpr-release.tmpl

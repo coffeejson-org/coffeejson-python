@@ -1,0 +1,54 @@
+name: tagpr
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tagpr
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tagpr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      # Before tagging, not in release.yml: a tag that fails there is already public.
+      - name: A version that is not tagged yet has its changelog heading
+        run: |
+          version="$(uv version --short)"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$version"; then
+            grep -F "## [$version] - " CHANGELOG.md
+          fi
+      - id: tagpr
+        uses: Songmu/tagpr@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Not `on: push: tags` alone: a tag pushed with GITHUB_TOKEN starts no workflow,
+  # and a dispatch does. Not a call to release.yml: PyPI's trusted publisher does
+  # not accept a reusable workflow.
+  release:
+    needs: tagpr
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tagpr.outputs.tag }}

@@ -1,9 +1,12 @@
 name: release
 
-# A tag naming the version, such as 0.1.0, publishes it. Nothing else does.
+# A tag naming the version, such as 0.1.0, publishes it: pushed by a person, or
+# dispatched by tagpr.yml on the tag it made. A dispatch on any other ref fails
+# the version check below.
 on:
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
 
 permissions:
   contents: read

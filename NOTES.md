@@ -11,6 +11,7 @@ The specification checkout is at commit `39379ad`; "the reference" below means
 - `authors` is "CoffeeJSON contributors", because the repository is published under the organization.
 - Ruff's line length is 100, not 88, because the reference's derivations read better unbroken and the formatter keeps them consistent either way.
 - The public surface is `coffeejson.__all__`, pinned to the README by a test, because a name that ships cannot be taken back; the association and unit helpers `normalize` uses live in private modules.
+- tagpr opens a release pull request and tags when it merges; `CHANGELOG.md` stays written by hand and no GitHub Release is made, because GitHub's generated notes list pull requests and commits here go straight to `main`.
 - A `coffeejson` console script points at the same `main` as `python -m coffeejson`, because it costs one line and is what a CLI user types.
 - `.python-version` pins 3.15 for development only; `requires-python` stays `>=3.10` and mypy checks against 3.10.
 

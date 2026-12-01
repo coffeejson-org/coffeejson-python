@@ -1,0 +1,10 @@
+Release {{.NextVersion}}
+
+Merging this pull request tags the merge commit {{.NextVersion}} and publishes it to PyPI.
+
+Before merging:
+
+1. The title names the version meant. The default is a patch. For a minor or major, add the label `tagpr:minor` or `tagpr:major`, then let the tagpr workflow run again (the next push to `main`, or Run workflow on `main`), and check that the title changed. A label added after the last run changes nothing.
+2. `CHANGELOG.md` on `main` has the heading `## [{{.NextVersion}}] - <date>`. The tagpr workflow refuses to tag a version without it.
+
+To choose another version by hand, run `uv version <version>` on the branch `{{.Branch}}` and commit `pyproject.toml` and `uv.lock` together.
