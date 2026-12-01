@@ -1,0 +1,271 @@
+# coffeejson
+
+The [CoffeeJSON](https://coffeejson.org) codec for Python.
+
+CoffeeJSON is the open JSON format for a coffee brew and the coffee it was made
+from. This package reads and writes it: it decodes share links, QR codes and
+files, validates documents against the published schema, projects any document
+onto a typed, read-only view, and encodes documents back into links and files.
+It is a reference implementation beside `@coffeejson/core` (TypeScript) and
+`coffeejson-swift`, and it behaves as they do, down to the failure names;
+[`NOTES.md`](https://github.com/coffeejson-org/coffeejson-python/blob/main/NOTES.md)
+lists the few places where it does not.
+
+- Python 3.10 or later
+- Runtime dependencies: `jsonschema` and `rfc3986-validator` (so `format: uri`
+  is enforced). Everything else is the standard library.
+- Fully typed (`py.typed`), checked with `mypy --strict`.
+
+## Install
+
+```sh
+pip install coffeejson
+# or
+uv add coffeejson
+```
+
+## Decode
+
+A share link carries the whole document in its `d` query parameter, plain or
+zlib-compressed ([Transport § Encoding](https://coffeejson.org/docs/transport#encoding)).
+`decode_scanned` takes whatever a QR scanner or link handler hands you and
+accepts a link from any host:
+
+```python
+from coffeejson import DecodeError, decode_scanned
+
+link = (
+    "https://coffeejson.org/r?d=eyJjb2ZmZWVqc29uIjoiMS4wIiwicmVjaXBlcyI6W3sidGl0bGUiOiJF"
+    "dmVyeWRheSBWNjAiLCJjb2ZmZWUiOnsidmFsdWUiOjE1LCJ1bml0IjoiZ3JhbSJ9LCJ3YXRlciI6eyJ2YWx1"
+    "ZSI6MjUwLCJ1bml0IjoiZ3JhbSJ9fV19"
+)
+doc = decode_scanned(link)
+print(doc["recipes"][0]["title"])  # Everyday V60
+
+try:
+    decode_scanned("Everyday V60 — 15 g / 250 g")
+except DecodeError as e:
+    print(e.kind)  # not_a_url
+```
+
+The other entry points share the same rules and the same failure names:
+
+| Function | Reads |
+| --- | --- |
+| `decode_scanned(text)` | scanned or pasted text: requires an `http(s)` URL, reads the first `d` query item, never the fragment |
+| `decode_payload(raw)` | the bare `d` value |
+| `decode_document_text(text)` | the text of a file; one leading U+FEFF is discarded |
+| `decode_document_bytes(data)` | the bytes of a file; strict UTF-8, one leading byte-order mark discarded |
+| `check_envelope(value)` | already-parsed JSON, such as an HTTP body |
+
+Each returns the document as a `dict` once it is past the envelope check: a JSON
+object with a `coffeejson` version of major 1 and a non-empty `beans` or
+`recipes`. A decode never looks inside a collection and never validates — the
+schema is a producer gate, not an import gate.
+
+## Validate
+
+```python
+from coffeejson import is_valid, validate
+
+doc = {
+    "coffeejson": "1.1",
+    "recipes": [{"title": "Weekday V60", "coffee": {"value": 15, "unit": "g"}, "ratio": 16}],
+}
+print(is_valid(doc))  # False
+for issue in validate(doc):
+    # enum coffee.unit ('recipes', 0, 'coffee', 'unit')
+    print(issue.keyword, issue.leaf, issue.path)
+```
+
+`validate` checks against the shipped runtime schema
+(`https://coffeejson.org/schema/1.0`, JSON Schema 2020-12) with `format: uri` and
+`format: date` enforced. Each `Issue` carries `keyword` (in the spelling the
+format's own harness uses: a `false` subschema is `"false schema"`), `path`,
+`leaf` (the member the issue fired on, owner-qualified when its name is generic,
+such as `coffee.unit` or `author.name`) and `message`. Pass `strict=True` to lint
+with the [authoring schema](https://coffeejson.org/schema/authoring/1.0), which
+closes every object so a typo'd member fails loudly.
+
+## Normalize
+
+`normalize` projects any JSON value onto frozen dataclasses. It never raises and
+never validates: what it cannot read it drops, and every derivation follows the
+reference implementation.
+
+```python
+from coffeejson import normalize
+
+view = normalize(
+    {
+        "coffeejson": "1.1",
+        "beans": [{"name": "Nano Challa", "roast_date": "2026-02-30"}],
+        "recipes": [
+            {
+                "title": "Roaster's V60",
+                "brewer": {"id": "hario-v60", "variant": "02"},
+                "coffee": {"value": 20, "unit": "gram"},
+                "ratio": 15,
+                "steps": [
+                    {"kind": "bloom", "to_water": {"value": 60, "unit": "gram"}},
+                    {"kind": "wait"},
+                    {"to_water": {"value": 300, "unit": "gram"}},
+                ],
+            }
+        ],
+    }
+)
+recipe = view.recipes[0]
+print(recipe.water)  # Measurement(unit='gram', value=300.0, min=None, max=None) — from the ratio
+print(recipe.brewer_label)  # Hario V60 02
+print([s.pour_delta.value for s in recipe.steps if s.pour_delta])  # [60, 240]
+print(recipe.bean.name)  # Nano Challa — the single bean, by co-location
+print(view.beans[0].roast_date)  # None — February has no 30th
+```
+
+## Encode
+
+```python
+from coffeejson import dumps, encode_payload, share_url
+
+doc = {
+    "coffeejson": "1.1",
+    "recipes": [
+        {
+            "title": "Everyday V60",
+            "coffee": {"value": 15, "unit": "gram"},
+            "water": {"value": 250, "unit": "gram"},
+        }
+    ],
+}
+print(share_url(doc))  # https://coffeejson.org/r?d=eN… (zlib-compressed by default)
+print(encode_payload(doc))  # eyJjb2ZmZWVqc29uIjoiMS4xIi… (plain)
+text = dumps(doc)  # the File binding: UTF-8 JSON, no byte-order mark
+```
+
+Encoding works on a copy: members whose value is `None` are dropped (absence is
+the null), the linking members `id`, `bean_ref` and `recipe_ref` are written in
+Unicode NFC so byte-exact association holds, and `encode_payload` spells numbers
+up to 2^53 as the reference encoder spells them, so a document makes the same
+plain payload as `@coffeejson/core`, with two exceptions: a null member, which that
+encoder keeps, and a member name that is a whole number, which JavaScript orders
+first. An integer past 2^53 keeps every digit. `share_url` compresses by default,
+which that encoder does not.
+`dumps` spells floats as Python does, such as `1.5e-07`. `encode_payload` refuses
+a document past the 8192-byte cap, since every conformant consumer would reject
+the link, and both refuse a document nested too deeply to write. `dump(doc, fp)`
+writes the same bytes to a binary file.
+
+The package also vends every closed vocabulary the schema defines
+(`BREW_METHODS`, `STEP_KINDS`, `PROCESSES`, `ROAST_LEVELS`, the unit sets, …),
+the gear registry's labels (`GEAR_LABELS`, `gear_label`), the unit conversions
+(`convert_measurement`), and `FORMAT_VERSION`, `SUPPORTED_MAJOR`, `MEDIA_TYPE`
+and `MAX_PAYLOAD_BYTES`.
+
+## Public API
+
+`coffeejson.__all__` is the public surface; submodule names are not, and may move.
+It holds:
+
+- Decode: `decode_scanned`, `decode_payload`, `decode_document_text`,
+  `decode_document_bytes`, `check_envelope`, `DecodeError`, `DecodeErrorKind`,
+  `DECODE_ERROR_KINDS`, `MAX_PAYLOAD_BYTES`
+- Validate: `validate`, `is_valid`, `load_schema`, `Issue`
+- Normalize: `normalize`, `NormalizedDoc`, `NormalizedRecipe`, `NormalizedBean`,
+  `NormalizedTasting`, `NormalizedStep`, `NormalizedGrind`, `NormalizedParty`,
+  `NormalizedOriginItem`, `NormalizedAddition`, `NormalizedFilter`,
+  `NormalizedGenerator`, `NormalizedPerceived`, `NormalizedMeasured`,
+  `Measurement`
+- Encode: `encode_payload`, `share_url`, `dumps`, `dump`
+- Units and gear: `convert_measurement`, `UnitSystem`, `gear_label`, `GEAR_LABELS`
+- Version: `FORMAT_VERSION`, `SUPPORTED_MAJOR`, `MEDIA_TYPE`
+- Vocabularies: `BREW_METHODS`, `STEP_KINDS`, `DEFAULT_STEP_KIND`, `PROCESSES`,
+  `ROAST_LEVELS`, `BEAN_FORMS`, `FILTER_MATERIALS`, `GRIND_SIZES`,
+  `QUANTITY_BASES`, `DEFAULT_QUANTITY_BASIS`, `ORIGIN_TYPES`, `PARTY_TYPES`,
+  `PREFERRED_EXTRACTIONS`, `MASS_UNITS`, `WATER_UNITS`, `TEMPERATURE_UNITS`,
+  `PRESSURE_UNITS`, `ALTITUDE_UNITS`, `UNITS`, `RECOMMENDED_ADDITION_TYPES`,
+  `RECOMMENDED_PRODUCER_ROLES`
+
+## Command line
+
+```sh
+python -m coffeejson validate recipe.json [--strict]
+python -m coffeejson decode 'https://coffeejson.org/r?d=…'
+python -m coffeejson encode recipe.json [--compress] [--url] [--host apps.example]
+```
+
+`decode` prints the decoded document as indented JSON with its members, order,
+`null`s and ids unchanged; only `encode` rewrites, as `dumps` does. Each command
+exits 0 on success, 1 when the document or the file fails, and 2 on a usage error.
+
+## Error vocabulary
+
+`DecodeError.kind` is always one of `DECODE_ERROR_KINDS`, the twelve names the
+[integration guide](https://coffeejson.org/docs/integration-guide) tabulates;
+`DecodeError.detail` is optional prose.
+
+| `kind` | Meaning |
+| --- | --- |
+| `no_payload` | no `d` parameter, or an empty one |
+| `malformed_base64` | characters outside the Base64 alphabet |
+| `unrecognized_encoding` | the first decoded byte is neither `{` nor a zlib header |
+| `damaged_compression` | a zlib stream that did not survive the wire |
+| `too_large` | past the 8192-byte cap, as sent or after inflating |
+| `not_utf8` | the bytes are not UTF-8 text |
+| `not_json` | text, but not JSON (`NaN` and `Infinity` are not JSON) |
+| `not_a_document` | JSON, but no string `coffeejson` member |
+| `unsupported_version` | a major other than 1, or a version outside the `MAJOR.MINOR` grammar |
+| `empty_document` | neither `beans` nor `recipes` carries anything |
+| `not_a_url` | scanned text that is not a URL at all |
+| `not_http` | a URL of another scheme, such as `javascript:` or `data:` |
+
+## Conformance
+
+Measured against the specification repository at commit `39379ad`, with
+`uv run pytest -q` (715 tests, all passing, none skipped):
+
+| Line | What | Result |
+| --- | --- | --- |
+| 1 | every `fixtures/valid/*.json` validates | 50 / 50 |
+| 2 | every `fixtures/invalid/*.json` fails on the `Fails on` token its `fixtures/README.md` row declares | 62 / 62 |
+| 2 | …and still decodes, or is refused by the envelope check with the right kind (6 fixtures) | 62 / 62 |
+| 3 | every `recipes/*.json` corpus document validates (`catalog.json` is the index, not a document) | 80 / 80 |
+| 4 | every scan vector in `fixtures/transport/scan-vectors.json` decodes to its document or rejects with its `kind` | 39 / 39 |
+| 5 | every `document` vector round-trips plain, compressed and through `share_url` | 51 / 51 (17 × 3) |
+| 6 | `fixtures/transport/bom-prefixed-file.json` keeps its mark, decodes and validates | 1 / 1 |
+| 7 | the authoring schema accepts every valid fixture and corpus document but the four runtime-leniency fixtures | 126 / 126 |
+| 7 | …and rejects what the runtime schema accepts (a typo'd member, and four more probes) | 5 / 5 |
+| 8 | the vendored schemas and gear registry are byte-identical to the specification's | 3 / 3 |
+| 9 | every closed set vended equals the schema's `enum` for its member, in order | 16 / 16 |
+| 10 | `normalize` derivation tests | 71 / 71 |
+
+The plain payloads of all 12 plain `document` vectors are also reproduced byte
+for byte by `encode_payload`. Reproduce with:
+
+```sh
+git clone https://github.com/coffeejson-org/coffeejson ../coffeejson
+git -C ../coffeejson checkout 39379ad
+uv run pytest -q
+```
+
+## Development
+
+```sh
+uv sync
+uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src
+```
+
+The suite reads the fixtures and the corpus from a checkout of the
+[specification repository](https://github.com/coffeejson-org/coffeejson), found
+through `COFFEEJSON_SPEC_DIR` and defaulting to `../coffeejson` beside this
+repository. Without a checkout, or with one whose fixtures or corpus are missing,
+the run fails; it never skips. The schemas and
+the gear registry under `src/coffeejson/data/` are vendored byte for byte from
+that repository, and a test fails the moment they drift.
+
+## License
+
+Apache-2.0. The format itself — specification, schema, fixtures and
+registries — is CC0.

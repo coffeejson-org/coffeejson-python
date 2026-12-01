@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+# Read-only: this workflow checks and never writes to the repository.
+permissions:
+  contents: read
+
+jobs:
+  # The suite measures this package against the fixtures and the corpus, and
+  # reads them from the specification repository rather than from a copy vendored
+  # here: a stale copy lets the gate pass against a format that has moved on.
+  # Without a checkout the run fails, so the gate is never quietly absent.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: coffeejson-python
+      - uses: actions/checkout@v4
+        with:
+          repository: coffeejson-org/coffeejson
+          # Pinned, so a commit here is green or red on its own merits: against
+          # an unpinned specification, every upstream commit re-judges this
+          # repository. Bump it deliberately, in a commit that also carries
+          # whatever the new fixtures ask of this code and the README's count.
+          ref: 39379ad245a05b8759e02b3a4fa2300060a94dd5
+          path: coffeejson
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+        working-directory: coffeejson-python
+      - run: uv run ruff check .
+        working-directory: coffeejson-python
+      - run: uv run ruff format --check .
+        working-directory: coffeejson-python
+      - run: uv run mypy src
+        working-directory: coffeejson-python
+      - run: uv run pytest -q
+        working-directory: coffeejson-python
+        env:
+          COFFEEJSON_SPEC_DIR: ${{ github.workspace }}/coffeejson

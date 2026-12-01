@@ -1,0 +1,46 @@
+name: release
+
+# A tag naming the version, such as 0.1.0, publishes it. Nothing else does.
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: The tag names the version in pyproject.toml
+        run: test "$(uv version --short)" = "$GITHUB_REF_NAME"
+      - run: uv build
+      - run: tar tzf dist/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Trusted publishing: PyPI exchanges this job's identity token for a short-lived
+  # credential, so the repository holds no API token to leak or rotate.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/coffeejson/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

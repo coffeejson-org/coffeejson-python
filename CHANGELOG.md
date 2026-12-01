@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to this package are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package
+follows [Semantic Versioning](https://semver.org/) independently of the
+format's own version.
+
+## [0.1.0] - 2026-12-01
+
+The first release, reading and writing CoffeeJSON 1.1.
+
+### Added
+
+- Decoding of the share-URL and file bindings as
+  [Transport § Encoding](https://coffeejson.org/docs/transport#encoding) and
+  § Compression state them: `decode_scanned`, `decode_payload`,
+  `decode_document_text`, `decode_document_bytes` and `check_envelope`, raising
+  `DecodeError` with one of the twelve `DECODE_ERROR_KINDS`. The first decoded
+  byte selects plain JSON or zlib once; zlib output is bounded at the 8192-byte
+  cap while inflating. A payload may use either Base64 alphabet and carry ASCII
+  whitespace and any trailing `=`, which are removed before the payload is
+  read; any other character is `malformed_base64`.
+- Validation against the vendored runtime schema (`validate`, `is_valid`), and
+  against the authoring schema with `strict=True`, reporting `Issue`s with the
+  keyword, instance path and leaf the format's own harness uses, and a message
+  from jsonschema.
+  A recipe title, or a localized title, of whitespace alone is rejected.
+- `normalize`: a total projection of any JSON value onto frozen dataclasses,
+  with the reference implementation's derivations — `is_espresso` (an absent
+  `basis` is `water`, only an unrecognized one is derived from the quantities
+  present, and `method` never decides), ratio, water from ratio, per-pour deltas, extraction yield, association by
+  `bean_ref` / `recipe_ref` and co-location, calendar-day checks and gear
+  labels from the registry. A measurement in a unit outside the Units
+  vocabulary reads as absent, as the
+  [Measurement object](https://coffeejson.org/docs/spec/03-recipe#measurement-object)
+  rules require of a consumer.
+- Encoding: `encode_payload`, `share_url`, `dumps` and `dump`, dropping `None`
+  members and writing the linking members in NFC.
+- Every closed vocabulary the schema defines, read from the vendored schema;
+  the gear registry's labels; `convert_measurement`; `FORMAT_VERSION`,
+  `SUPPORTED_MAJOR`, `MEDIA_TYPE` and `MAX_PAYLOAD_BYTES`.
+- `python -m coffeejson validate | decode | encode`.
