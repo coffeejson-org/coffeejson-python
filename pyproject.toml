@@ -1,6 +1,6 @@
 [project]
 name = "coffeejson"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read, validate, normalize and write CoffeeJSON, the open JSON format for a coffee brew and the coffee it was made from."
 readme = "README.md"
 license = "Apache-2.0"
