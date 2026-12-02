@@ -1,8 +1,8 @@
 # Notes
 
 Decisions taken while building this package, one per line, with the reason.
-The specification checkout is at commit `39379ad`; "the reference" below means
-`packages/core/src/` in it.
+The specification checkout is at tag `1.2`, commit `7d172c4`. "The reference"
+below means `packages/core/src/` in it.
 
 ## Decisions
 
@@ -64,6 +64,7 @@ The specification checkout is at commit `39379ad`; "the reference" below means
 
 - `decode` prints the parsed document, as the reference's `decodePayload` returns it: nulls, member order and unnormalized ids stay, and only layout changes. A document nested past 500 levels is an error, since its indentation would dwarf it.
 - `decode` treats input with a URL scheme as scanned text (the whole binding, scheme checks included) and anything else as a bare payload, since base64url never contains a colon.
+- `decode` leaves a bare payload untrimmed, because `str.strip()` also removes U+0085 and the no-break space, which the payload rule refuses.
 - `validate --strict` (authoring schema) and `encode --host` are here because a producer lints with the authoring schema and shares from its own domain.
 
 ### Tests
@@ -75,7 +76,7 @@ The specification checkout is at commit `39379ad`; "the reference" below means
 
 ## Run result
 
-All checks pass: `uv run pytest -q` reports 715 passed, 0 failed, 0 skipped
+All checks pass: `uv run pytest -q` reports 742 passed, 0 failed, 0 skipped
 on Python 3.15; `uv run ruff check .`, `uv run ruff format --check .`
 and `uv run mypy src` (strict) are clean.
 
@@ -84,18 +85,18 @@ and `uv run mypy src` (strict) are clean.
 | 1. valid fixtures validate | 50 / 50 |
 | 2. invalid fixtures fail on their declared `Fails on` token | 62 / 62 |
 | 2. invalid fixtures still decode (6 refused by the envelope with the right kind) | 62 / 62 |
-| 3. corpus documents validate | 80 / 80 |
-| 4. scan vectors | 39 / 39 |
-| 5. transport round trips (17 document vectors × plain, compressed, `share_url`) | 51 / 51 |
+| 3. corpus documents validate | 86 / 86 |
+| 4. scan vectors | 43 / 43 |
+| 5. transport round trips (19 document vectors × plain, compressed, `share_url`) | 57 / 57 |
 | 6. byte-order-mark file | 1 / 1 |
-| 7. authoring schema accepts valid fixtures and corpus, minus 4 exempt | 126 / 126 |
+| 7. authoring schema accepts valid fixtures and corpus, minus 4 exempt | 132 / 132 |
 | 7. authoring schema rejects what the runtime accepts (typo probe + 4) | 5 / 5 |
 | 8. vendored data byte-identical | 3 / 3 |
 | 9. closed sets equal the schema's enums | 16 / 16 |
-| 10. normalize derivations | 71 / 71 |
+| 10. normalize derivations | 72 / 72 |
 
 Limits of this result:
 
-- The corpus holds 80 documents: `recipes/` at `39379ad` has 81 JSON files, one of which is `catalog.json`, the index the spec repository's own harness also excludes.
+- The corpus holds 86 documents: `recipes/` at `7d172c4` has 87 JSON files, one of which is `catalog.json`, the index the spec repository's own harness also excludes.
 - The suite passes on Python 3.10 through 3.15, and the `ci` workflow lists each; mypy checks the source against 3.10.
 - The vendored files and `LICENSE` are copies; the byte-identity tests keep them in step.

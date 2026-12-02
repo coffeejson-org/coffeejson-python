@@ -356,6 +356,22 @@ def test_bundled_labels_match_the_registry_with_aliases() -> None:
     assert dict(GEAR_LABELS) == expected
 
 
+def test_gear_ids_follow_the_registry_renames_and_removals() -> None:
+    renamed = {
+        "lelit-mara-x": "lelit-marax",
+        "mahlkonig-e80": "mahlkonig-e80s",
+        "slayer-single-group": "slayer-espresso-single-group",
+        "timemore-b75": "timemore-crystal-eye-b75",
+        "timemore-c3": "timemore-chestnut-c3",
+        "wafo-spirit": "wafo-soe-spirit",
+    }
+    for old, new in renamed.items():
+        assert gear_label({"id": old}) == gear_label({"id": new}) == REGISTRY_LABELS[new]
+    for removed in ("toddy", "wafo-basket"):
+        assert removed not in GEAR_LABELS
+        assert gear_label({"id": removed}) == removed
+
+
 # -- totality ---------------------------------------------------------------------
 
 

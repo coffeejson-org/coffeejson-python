@@ -810,7 +810,7 @@
           "enum": [
             "bar"
           ],
-          "description": "Canonical pressure unit identifier: bar (v1.1's only pressure unit)."
+          "description": "Canonical pressure unit identifier: bar (the only pressure unit)."
         },
         "ext": {
           "type": "object",

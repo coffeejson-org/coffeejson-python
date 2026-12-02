@@ -33,7 +33,7 @@ jobs:
           # an unpinned specification, every upstream commit re-judges this
           # repository. Bump it deliberately, in a commit that also carries
           # whatever the new fixtures ask of this code and the README's count.
-          ref: 39379ad245a05b8759e02b3a4fa2300060a94dd5
+          ref: 7d172c4160ab7c9eb5f02acc788e02a51ca9b657
           path: coffeejson
       - uses: astral-sh/setup-uv@v7
         with:

@@ -69,7 +69,7 @@ schema is a producer gate, not an import gate.
 from coffeejson import is_valid, validate
 
 doc = {
-    "coffeejson": "1.1",
+    "coffeejson": "1.2",
     "recipes": [{"title": "Weekday V60", "coffee": {"value": 15, "unit": "g"}, "ratio": 16}],
 }
 print(is_valid(doc))  # False
@@ -98,7 +98,7 @@ from coffeejson import normalize
 
 view = normalize(
     {
-        "coffeejson": "1.1",
+        "coffeejson": "1.2",
         "beans": [{"name": "Nano Challa", "roast_date": "2026-02-30"}],
         "recipes": [
             {
@@ -129,7 +129,7 @@ print(view.beans[0].roast_date)  # None — February has no 30th
 from coffeejson import dumps, encode_payload, share_url
 
 doc = {
-    "coffeejson": "1.1",
+    "coffeejson": "1.2",
     "recipes": [
         {
             "title": "Everyday V60",
@@ -221,30 +221,30 @@ exits 0 on success, 1 when the document or the file fails, and 2 on a usage erro
 
 ## Conformance
 
-Measured against the specification repository at commit `39379ad`, with
-`uv run pytest -q` (715 tests, all passing, none skipped):
+Measured against the specification repository at tag `1.2` (commit `7d172c4`),
+with `uv run pytest -q` (742 tests, all passing, none skipped):
 
 | Line | What | Result |
 | --- | --- | --- |
 | 1 | every `fixtures/valid/*.json` validates | 50 / 50 |
 | 2 | every `fixtures/invalid/*.json` fails on the `Fails on` token its `fixtures/README.md` row declares | 62 / 62 |
 | 2 | …and still decodes, or is refused by the envelope check with the right kind (6 fixtures) | 62 / 62 |
-| 3 | every `recipes/*.json` corpus document validates (`catalog.json` is the index, not a document) | 80 / 80 |
-| 4 | every scan vector in `fixtures/transport/scan-vectors.json` decodes to its document or rejects with its `kind` | 39 / 39 |
-| 5 | every `document` vector round-trips plain, compressed and through `share_url` | 51 / 51 (17 × 3) |
+| 3 | every `recipes/*.json` corpus document validates (`catalog.json` is the index, not a document) | 86 / 86 |
+| 4 | every scan vector in `fixtures/transport/scan-vectors.json` decodes to its document or rejects with its `kind` | 43 / 43 |
+| 5 | every `document` vector round-trips plain, compressed and through `share_url` | 57 / 57 (19 × 3) |
 | 6 | `fixtures/transport/bom-prefixed-file.json` keeps its mark, decodes and validates | 1 / 1 |
-| 7 | the authoring schema accepts every valid fixture and corpus document but the four runtime-leniency fixtures | 126 / 126 |
+| 7 | the authoring schema accepts every valid fixture and corpus document but the four runtime-leniency fixtures | 132 / 132 |
 | 7 | …and rejects what the runtime schema accepts (a typo'd member, and four more probes) | 5 / 5 |
 | 8 | the vendored schemas and gear registry are byte-identical to the specification's | 3 / 3 |
 | 9 | every closed set vended equals the schema's `enum` for its member, in order | 16 / 16 |
-| 10 | `normalize` derivation tests | 71 / 71 |
+| 10 | `normalize` derivation tests | 72 / 72 |
 
-The plain payloads of all 12 plain `document` vectors are also reproduced byte
+The plain payloads of all 13 plain `document` vectors are also reproduced byte
 for byte by `encode_payload`. Reproduce with:
 
 ```sh
 git clone https://github.com/coffeejson-org/coffeejson ../coffeejson
-git -C ../coffeejson checkout 39379ad
+git -C ../coffeejson checkout 1.2
 uv run pytest -q
 ```
 

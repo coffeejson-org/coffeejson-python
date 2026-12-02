@@ -5,6 +5,20 @@ All notable changes to this package are recorded here. The format follows
 follows [Semantic Versioning](https://semver.org/) independently of the
 format's own version.
 
+## [0.2.0] - 2026-12-01
+
+Built for CoffeeJSON 1.2. Every 1.x document still reads.
+
+### Changed
+
+- `FORMAT_VERSION` is `"1.2"`, and the vendored schemas are the 1.2 release's.
+  No validation result changes.
+
+### Fixed
+
+- `python -m coffeejson decode` refuses a bare payload that holds U+0085 or a
+  no-break space as `malformed_base64`, as the library does.
+
 ## [0.1.0] - 2026-12-01
 
 The first release, reading and writing CoffeeJSON 1.1.

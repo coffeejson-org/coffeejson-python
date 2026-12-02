@@ -75,7 +75,8 @@ def _decode(args: argparse.Namespace) -> int:
     try:
         # A payload is base64url and never contains a colon; anything with a
         # scheme is a link and goes through the whole scanned-input binding.
-        doc = decode_scanned(text) if _HAS_SCHEME.match(text) else decode_payload(text.strip())
+        # Not `text.strip()`: it removes U+0085 and U+00A0, which a payload refuses.
+        doc = decode_scanned(text) if _HAS_SCHEME.match(text) else decode_payload(text)
     except DecodeError as e:
         return _report_decode_error(e)
     # Not `dumps`, which writes for a producer: it drops nulls and composes ids.

@@ -118,9 +118,14 @@ def test_a_title_of_ecmascript_whitespace_is_rejected(blank: str) -> None:
 
 
 def test_a_title_with_a_character_that_is_not_whitespace_is_accepted() -> None:
-    for title in ["\u200b", "\u001c", "\u00a0V60\u00a0"]:
+    for title in ["\u200b", "\u001c", "\u0085", "\u00a0V60\u00a0"]:
         doc = {"coffeejson": "1.1", "recipes": [{"title": title}]}
         assert not any(i.keyword == "pattern" for i in validate(doc))
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["runtime", "authoring"])
+def test_the_smallest_valid_document_is_one_empty_bean(strict: bool) -> None:
+    assert validate({"coffeejson": "1.2", "beans": [{}]}, strict=strict) == []
 
 
 def test_envelope_rejections_name_real_fixtures() -> None:

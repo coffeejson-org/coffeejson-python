@@ -169,7 +169,7 @@ def test_error_kinds_match_the_reference_implementation() -> None:
 
 
 def test_constants() -> None:
-    assert FORMAT_VERSION == "1.1"
+    assert FORMAT_VERSION == "1.2"
     assert SUPPORTED_MAJOR == "1"
     assert MEDIA_TYPE == "application/vnd.coffeejson+json"
     assert MAX_PAYLOAD_BYTES == 8192
@@ -483,6 +483,17 @@ def test_cli_failures(tmp_path: Any, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["decode", "javascript:alert(1)"]) == 1
     assert "not_http" in capsys.readouterr().err
     assert main(["validate", str(tmp_path / "missing.json")]) == 1
+
+
+def test_cli_decode_ignores_ascii_whitespace_only(capsys: pytest.CaptureFixture[str]) -> None:
+    from coffeejson.cli import main
+
+    payload = _b64url(b'{"coffeejson":"1.2","beans":[{}]}')
+    assert main(["decode", f" \t{payload}\n"]) == 0
+    capsys.readouterr()
+    for mark in ("\u0085", "\u00a0", "\ufeff"):
+        assert main(["decode", f"{mark}{payload}"]) == 1
+        assert "malformed_base64" in capsys.readouterr().err
 
 
 def _run_cli(*args: str, encoding: str = "utf-8") -> subprocess.CompletedProcess[bytes]:

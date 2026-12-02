@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coffeejson.org/schema/1.0",
   "title": "CoffeeJSON Document",
-  "description": "JSON Schema for a CoffeeJSON 1.x document. The prose specification at https://coffeejson.org/docs is authoritative where the two differ. The schema deliberately leaves objects open (no additionalProperties:false) so that forward-compatible documents carrying unknown fields still validate, per the spec's forward-compatibility contract. Closed enums are validated against the v1.0-defined values; at runtime a conformant consumer must still tolerate unknown enum values by mapping them to each vocabulary's defined fallback.",
+  "description": "JSON Schema for a CoffeeJSON 1.x document. The prose specification at https://coffeejson.org/docs is authoritative where the two differ. The schema deliberately leaves objects open (no additionalProperties:false) so that forward-compatible documents carrying unknown fields still validate, per the spec's forward-compatibility contract. Closed enums are validated against the values this minor defines; at runtime a conformant consumer must still tolerate unknown enum values by mapping them to each vocabulary's defined fallback.",
   "type": "object",
   "required": ["coffeejson"],
   "properties": {
@@ -502,7 +502,7 @@
         "unit": {
           "type": "string",
           "enum": ["bar"],
-          "description": "Canonical pressure unit identifier: bar (v1.1's only pressure unit)."
+          "description": "Canonical pressure unit identifier: bar (the only pressure unit)."
         }
       }
     },
