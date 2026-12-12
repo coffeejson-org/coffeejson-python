@@ -421,6 +421,18 @@ def test_absence_is_the_null() -> None:
     assert _payload_text(encode_payload(doc)) == json.dumps(expected, separators=(",", ":"))
 
 
+@pytest.mark.parametrize("key", [1, 1.5, True, None], ids=["int", "float", "bool", "none"])
+def test_every_writer_refuses_a_key_that_is_not_a_string(key: Any) -> None:
+    # `json.dumps` spells such a key as a string, which can repeat a key the object has.
+    doc = {"coffeejson": "1.3", "beans": [{"ext": {"app.example": {key: "a", "1": "b"}}}]}
+    out = io.BytesIO()
+    message = f"^object keys must be strings, not {type(key).__name__}$"
+    for write in (encode_payload, share_url, dumps, lambda d: dump(d, out)):
+        with pytest.raises(TypeError, match=message):
+            write(doc)
+    assert out.getvalue() == b""
+
+
 def test_numbers_are_spelled_as_ecmascript_spells_them() -> None:
     values = [15.0, 0.5, 1e-7, 1.5e-6, 0.000001, 123.456, 1e21, 2.5e22, -0.0, 7]
     doc = {"coffeejson": "1.1", "recipes": [{"title": "x", "v": values}]}

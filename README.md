@@ -193,7 +193,8 @@ first. An integer past 2^53 keeps every digit. `share_url` compresses by default
 which that encoder does not.
 `dumps` spells floats as Python does, such as `1.5e-07`. `encode_payload` refuses
 a document past the 8192-byte cap, since every conformant consumer would reject
-the link, and both refuse a document nested too deeply to write. `dump(doc, fp)`
+the link. Both refuse a document nested too deeply to write, and an object key
+that is not a string. `dump(doc, fp)`
 writes the same bytes to a binary file.
 
 The package also vends every closed vocabulary the schema defines
@@ -265,7 +266,7 @@ exits 0 on success, 1 when the document or the file fails, and 2 on a usage erro
 ## Conformance
 
 Measured against the specification repository at tag `1.3` (commit `1c2ae95`),
-with `uv run pytest -q` (912 tests, all passing, none skipped):
+with `uv run pytest -q` (916 tests, all passing, none skipped):
 
 | Line | What | Result |
 | --- | --- | --- |

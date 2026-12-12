@@ -5,7 +5,7 @@ All notable changes to this package are recorded here. The format follows
 follows [Semantic Versioning](https://semver.org/) independently of the
 format's own version.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-11
 
 Built for CoffeeJSON 1.3. Every 1.x document still reads.
 
@@ -27,6 +27,12 @@ Built for CoffeeJSON 1.3. Every 1.x document still reads.
   1.3 authoring schema lists no gear ids. Call `gear_registry_issues` for that
   check. `python -m coffeejson validate --strict` runs both, and reports it
   with the keyword `registry` where it was `not`.
+
+### Fixed
+
+- `dumps` and `dump` raise `TypeError` for an object key that is not a string,
+  as `encode_payload` and `share_url` do. They wrote an integer key `1` as
+  `"1"`, so an object holding both `1` and `"1"` came out with the key twice.
 
 ## [0.2.0] - 2026-12-01
 

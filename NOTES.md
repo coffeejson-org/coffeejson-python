@@ -60,6 +60,7 @@ below means `packages/core/src/` in it.
 - Integral floats are written as integers and other floats as ECMAScript's `Number.prototype.toString` spells them, so a document with numbers up to 2^53 and no null member or member name that is a whole number (the reference keeps the first and orders the second first) encodes to the same plain payload as the reference encoder (all 13 plain scan vectors reproduce byte for byte); the reference does not compress. Past 2^53 an integer, or an integral float below 1e21, keeps every digit, where the reference writes the shortest round-trip form; `dumps` keeps Python's float spelling (`1.5e-07`), which is JSON.
 - A lone surrogate is written as a `\uXXXX` escape, as `JSON.stringify` does, so the output stays valid UTF-8; `NaN` and `Infinity` raise `ValueError`.
 - `encode_payload` raises `ValueError` past 8192 bytes of JSON, which the reference does not check, because such a link is rejected by every conformant consumer. `encode_payload` and `dumps` raise `ValueError`, not `RecursionError`, on a document nested too deeply to write.
+- Every writer raises `TypeError` for an object key that is not a string, because `json.dumps` writes `1` as `"1"` and an object holding both would carry the key twice.
 - Compression uses zlib level 9, the smallest output, since the payload's length is the whole point of compressing.
 - `dumps` defaults to two-space indentation and a trailing newline (the File binding is read by people); `indent=None` gives compact output. `dump` writes UTF-8 bytes to a binary file so the encoding cannot be the caller's locale.
 - `share_url` does not validate `host`; it is the producer's own domain.
@@ -82,7 +83,7 @@ below means `packages/core/src/` in it.
 
 ## Run result
 
-All checks pass: `uv run pytest -q` reports 912 passed, 0 failed, 0 skipped
+All checks pass: `uv run pytest -q` reports 916 passed, 0 failed, 0 skipped
 on Python 3.15; `uv run ruff check .`, `uv run ruff format --check .`
 and `uv run mypy src` (strict) are clean.
 

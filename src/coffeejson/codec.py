@@ -308,9 +308,17 @@ _NESTED_TOO_DEEPLY = "the document is nested too deeply to encode"
 def _wire_value(value: Any) -> Any:
     """A copy fit for the wire: absence is the null, so a ``None`` member is
     dropped at every depth, and an integral float is written as an integer, as
-    every ECMAScript producer writes it."""
+    every ECMAScript producer writes it. A key that is not a string is refused."""
     if isinstance(value, dict):
-        return {k: _wire_value(v) for k, v in value.items() if v is not None}
+        members = {}
+        for k, v in value.items():
+            if v is None:
+                continue
+            # Not left to `json.dumps`, which writes 1 as "1" and so can write a key twice.
+            if not isinstance(k, str):
+                raise TypeError(f"object keys must be strings, not {type(k).__name__}")
+            members[k] = _wire_value(v)
+        return members
     if isinstance(value, (list, tuple)):
         return [_wire_value(v) for v in value]
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
@@ -388,8 +396,6 @@ def _compact_json(value: Any) -> str:
     if isinstance(value, dict):
         members = []
         for k, v in value.items():
-            if not isinstance(k, str):
-                raise TypeError(f"object keys must be strings, not {type(k).__name__}")
             members.append(f"{json.dumps(k, ensure_ascii=False)}:{_compact_json(v)}")
         return "{" + ",".join(members) + "}"
     raise TypeError(f"{type(value).__name__} is not JSON serializable")
