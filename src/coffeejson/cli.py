@@ -19,6 +19,7 @@ from .codec import (
     encode_payload,
     share_url,
 )
+from .gear_registry import gear_registry_issues
 from .schema import validate
 
 _HAS_SCHEME = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.\-]*:")
@@ -60,6 +61,8 @@ def _validate(args: argparse.Namespace) -> int:
     except DecodeError as e:
         return _report_decode_error(e)
     issues = validate(doc, strict=args.strict)
+    if args.strict:
+        issues += gear_registry_issues(doc)
     for issue in issues:
         where = "/" + "/".join(str(s) for s in issue.path)
         print(f"{where}: {issue.keyword}: {issue.message}")
@@ -106,7 +109,11 @@ def _parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("validate", help="validate a document file against the schema")
     p.add_argument("file")
-    p.add_argument("--strict", action="store_true", help="use the authoring schema")
+    p.add_argument(
+        "--strict",
+        action="store_true",
+        help="use the authoring schema, and report brand or model beside a registered gear id",
+    )
     p.set_defaults(run=_validate)
 
     p = commands.add_parser(

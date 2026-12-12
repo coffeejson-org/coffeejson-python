@@ -1,9 +1,9 @@
 """Display labels for gear ids, from the vendored gear registry.
 
-A document naming registered gear carries no display string of its own: the id
-is the wire form and the label is the edge
-(https://coffeejson.org/docs/spec/01-overview#design-principles, principle 2).
-Aliases resolve to the label of their canonical entry.
+An id is identity and a name is display, so a consumer picks the name when it
+shows one, from the registry it holds
+(https://coffeejson.org/docs/spec/06-vocabularies#gear-registry).
+Aliases resolve to the name of their canonical entry.
 """
 
 from __future__ import annotations
@@ -15,17 +15,38 @@ from typing import Any
 
 from ._data import GEAR_REGISTRY_FILE, data_json
 
+_ENTRIES: list[dict[str, Any]] = data_json(GEAR_REGISTRY_FILE)["gear"]
 
-def _registry_labels() -> Mapping[str, str]:
+
+def _registry_labels(lang: str | None = None) -> Mapping[str, str]:
     rows: list[tuple[str, str]] = []
-    for entry in data_json(GEAR_REGISTRY_FILE)["gear"]:
-        rows.append((entry["id"], entry["label"]))
-        rows.extend((alias, entry["label"]) for alias in entry.get("aliases", ()))
+    for entry in _ENTRIES:
+        maker = entry.get("names", {}).get(lang)
+        shown = entry["label"] if maker is None else maker["name"]
+        rows.extend((gear_id, shown) for gear_id in (entry["id"], *entry.get("aliases", ())))
     return MappingProxyType(dict(sorted(rows)))
 
 
 GEAR_LABELS: Mapping[str, str] = _registry_labels()
 """The registry's neutral label for every gear id and alias."""
+
+_LABELS_BY_LANGUAGE: dict[str, Mapping[str, str]] = {
+    lang: _registry_labels(lang) for lang in {t for e in _ENTRIES for t in e.get("names", ())}
+} | {"en": GEAR_LABELS}
+
+
+def gear_labels_for(lang: str | None = None) -> Mapping[str, str]:
+    """The names to show a reader of ``lang``, a BCP-47 tag, for every gear id and
+    alias: the maker's own name in that language where the registry has one, else
+    the label. ``ja-JP`` narrows to ``ja``, and any other tag gives
+    :data:`GEAR_LABELS`.
+
+    The tag is the reader's, never a document's ``lang``: the same gear reads the
+    same way whatever language the document was written in.
+    """
+    tag = lang or ""
+    by_language = _LABELS_BY_LANGUAGE
+    return by_language.get(tag) or by_language.get(tag.split("-")[0]) or GEAR_LABELS
 
 
 def _names_variant(text: str, variant: str) -> bool:
@@ -44,7 +65,8 @@ def gear_label(g: object, labels: Mapping[str, str] = GEAR_LABELS) -> str:
     """The display label for a Gear object straight off the wire, or ``""``.
 
     Order follows https://coffeejson.org/docs/spec/03-recipe#gear-object: a known
-    id resolves to the registry label first; ``custom`` and an unknown id use the
+    id resolves to its name in ``labels`` first, which :func:`gear_labels_for`
+    gives for the reader's language; ``custom`` and an unknown id use the
     producer's ``label``, then brand and model, then the bare id. ``variant`` is
     appended unless a stated label already names it.
     """

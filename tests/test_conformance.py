@@ -28,7 +28,15 @@ from conftest import (
     reason_matches,
 )
 
-from coffeejson import DecodeError, decode_document_bytes, is_valid, schema, validate
+from coffeejson import (
+    DecodeError,
+    Issue,
+    decode_document_bytes,
+    gear_registry_issues,
+    is_valid,
+    schema,
+    validate,
+)
 from coffeejson.schema import leaf_of
 
 DECLARED_REASONS = declared_reasons((SPEC_DIR / "fixtures" / "README.md").read_text("utf-8"))
@@ -125,7 +133,7 @@ def test_a_title_with_a_character_that_is_not_whitespace_is_accepted() -> None:
 
 @pytest.mark.parametrize("strict", [False, True], ids=["runtime", "authoring"])
 def test_the_smallest_valid_document_is_one_empty_bean(strict: bool) -> None:
-    assert validate({"coffeejson": "1.2", "beans": [{}]}, strict=strict) == []
+    assert validate({"coffeejson": "1.3", "beans": [{}]}, strict=strict) == []
 
 
 def test_envelope_rejections_name_real_fixtures() -> None:
@@ -218,6 +226,14 @@ STRICT_ACCEPTED_PROBES: dict[str, dict[str, Any]] = {
         "recipes": [_recipe(bean_ref="a")],
     },
     "bag-to-brew": {"coffeejson": "1.0", "beans": [_bean("a")], "recipes": [_recipe()]},
+    "gear-id-no-registry-carries": {
+        "coffeejson": "1.0",
+        "recipes": [_recipe(brewer={"id": "brand-new-dripper", "label": "Brand New Dripper"})],
+    },
+    "registered-gear-id-with-brand-and-model": {
+        "coffeejson": "1.0",
+        "recipes": [_recipe(brewer={"id": "hario-v60", "brand": "Hario", "model": "V60"})],
+    },
 }
 
 
@@ -232,6 +248,86 @@ def test_authoring_rejects_what_runtime_accepts(name: str) -> None:
 @pytest.mark.parametrize("name", STRICT_ACCEPTED_PROBES)
 def test_authoring_accepts_probe(name: str) -> None:
     assert validate(STRICT_ACCEPTED_PROBES[name], strict=True) == []
+
+
+# -- The gear registry lookup --------------------------------------------------
+
+
+def _with_brewer(brewer: object) -> dict[str, Any]:
+    return {"coffeejson": "1.3", "recipes": [_recipe(brewer=brewer)]}
+
+
+@pytest.mark.parametrize("path", AUTHORING_CASES, ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_the_registry_lookup_accepts(path: Path) -> None:
+    assert gear_registry_issues(load_json(path)) == []
+
+
+@pytest.mark.parametrize(
+    "brewer",
+    [
+        {"id": "not-a-product"},
+        {"id": "modbar-av", "label": "Modbar AV", "brand": "Modbar", "model": "AV"},
+        {"id": "hario-v60", "label": "Hario V60", "variant": "02"},
+        {"id": "sage-bambino"},
+        {"id": "custom", "label": "Modbar AV", "brand": "Modbar", "model": "AV"},
+    ],
+    ids=["unknown-id", "unknown-id-with-brand", "registered-id", "alias", "custom"],
+)
+def test_the_registry_lookup_passes_gear_that_repeats_nothing(brewer: dict[str, str]) -> None:
+    assert gear_registry_issues(_with_brewer(brewer)) == []
+
+
+@pytest.mark.parametrize("member", ["brand", "model"])
+@pytest.mark.parametrize("gear_id", ["hario-v60", "sage-bambino"], ids=["id", "alias"])
+def test_brand_or_model_beside_a_registered_id_is_reported(gear_id: str, member: str) -> None:
+    assert gear_registry_issues(_with_brewer({"id": gear_id, member: "x"})) == [
+        Issue(
+            keyword="registry",
+            path=("recipes", 0, "brewer"),
+            leaf="brewer",
+            message="brand and model belong to gear the registry lacks, "
+            f'and the registry supplies them for "{gear_id}"',
+        )
+    ]
+
+
+def test_the_grinder_and_the_basket_are_looked_up_too() -> None:
+    doc = {
+        "coffeejson": "1.3",
+        "recipes": [
+            _recipe(),
+            _recipe(
+                brewer={"id": "hario-v60"},
+                basket={"id": "vst-precision", "brand": "VST"},
+                grind={"grinder": {"id": "comandante-c40", "model": "C40"}},
+            ),
+        ],
+    }
+    assert [i.path for i in gear_registry_issues(doc)] == [
+        ("recipes", 1, "basket"),
+        ("recipes", 1, "grind", "grinder"),
+    ]
+
+
+def test_a_newer_registry_can_be_passed_in() -> None:
+    doc = _with_brewer({"id": "brand-new-dripper", "label": "Brand New Dripper", "brand": "New"})
+    assert gear_registry_issues(doc) == []
+    newer = {"gear": [{"id": "brand-new-dripper", "label": "Brand New Dripper"}]}
+    assert [i.path for i in gear_registry_issues(doc, newer)] == [("recipes", 0, "brewer")]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        42,
+        [],
+        {"recipes": 5},
+        {"recipes": [None, 7, {"brewer": "x", "grind": 3}, {"brewer": {"id": 9, "brand": "x"}}]},
+    ],
+)
+def test_the_registry_lookup_is_total(value: object) -> None:
+    assert gear_registry_issues(value) == []
 
 
 # -- Issue reporting ---------------------------------------------------------

@@ -27,7 +27,8 @@ from .codec import (
     encode_payload,
     share_url,
 )
-from .gear_labels import GEAR_LABELS, gear_label
+from .gear_labels import GEAR_LABELS, gear_label, gear_labels_for
+from .gear_registry import gear_registry_issues
 from .normalize import (
     NormalizedAddition,
     NormalizedBean,
@@ -126,6 +127,8 @@ __all__ = [
     "dumps",
     "encode_payload",
     "gear_label",
+    "gear_labels_for",
+    "gear_registry_issues",
     "is_valid",
     "load_schema",
     "normalize",

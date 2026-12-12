@@ -55,7 +55,7 @@ The other entry points share the same rules and the same failure names:
 | `decode_scanned(text)` | scanned or pasted text: requires an `http(s)` URL, reads the first `d` query item, never the fragment |
 | `decode_payload(raw)` | the bare `d` value |
 | `decode_document_text(text)` | the text of a file; one leading U+FEFF is discarded |
-| `decode_document_bytes(data)` | the bytes of a file; strict UTF-8, one leading byte-order mark discarded |
+| `decode_document_bytes(data)` | the bytes of a file, `.json` or `.coffeejson`; strict UTF-8, one leading byte-order mark discarded |
 | `check_envelope(value)` | already-parsed JSON, such as an HTTP body |
 
 Each returns the document as a `dict` once it is past the envelope check: a JSON
@@ -69,7 +69,7 @@ schema is a producer gate, not an import gate.
 from coffeejson import is_valid, validate
 
 doc = {
-    "coffeejson": "1.2",
+    "coffeejson": "1.3",
     "recipes": [{"title": "Weekday V60", "coffee": {"value": 15, "unit": "g"}, "ratio": 16}],
 }
 print(is_valid(doc))  # False
@@ -87,6 +87,33 @@ such as `coffee.unit` or `author.name`) and `message`. Pass `strict=True` to lin
 with the [authoring schema](https://coffeejson.org/schema/authoring/1.0), which
 closes every object so a typo'd member fails loudly.
 
+Neither schema lists gear ids. `gear_registry_issues` looks them up in the
+[gear registry](https://coffeejson.org/docs/spec/06-vocabularies#gear-registry)
+and reports `brand` or `model` beside an `id` the registry carries, since the
+registry supplies both:
+
+```python
+from coffeejson import gear_registry_issues
+
+doc = {
+    "coffeejson": "1.3",
+    "recipes": [
+        {
+            "title": "Weekday V60",
+            "brewer": {"id": "hario-v60", "label": "Hario V60", "brand": "Hario"},
+            "coffee": {"value": 15, "unit": "gram"},
+            "ratio": 16,
+        }
+    ],
+}
+for issue in gear_registry_issues(doc):
+    print(issue.keyword, issue.path)  # registry ('recipes', 0, 'brewer')
+```
+
+It reads the registry this release ships; pass a newer `gear.json`, parsed, as
+the second argument. Like the authoring schema, it is a check for what you
+write, never for what you import.
+
 ## Normalize
 
 `normalize` projects any JSON value onto frozen dataclasses. It never raises and
@@ -98,7 +125,7 @@ from coffeejson import normalize
 
 view = normalize(
     {
-        "coffeejson": "1.2",
+        "coffeejson": "1.3",
         "beans": [{"name": "Nano Challa", "roast_date": "2026-02-30"}],
         "recipes": [
             {
@@ -123,13 +150,26 @@ print(recipe.bean.name)  # Nano Challa — the single bean, by co-location
 print(view.beans[0].roast_date)  # None — February has no 30th
 ```
 
+The view names gear by the registry's `label`. To name it in your reader's
+language, compose the name from the document's own Gear object when you show it.
+Where the registry has the name the maker publishes in that language you get
+that, and the `label` otherwise:
+
+```python
+from coffeejson import gear_label, gear_labels_for
+
+brewer = {"id": "hario-v60", "variant": "02"}
+print(gear_label(brewer))  # Hario V60 02
+print(gear_label(brewer, gear_labels_for("ja-JP")))  # V60透過ドリッパー 02
+```
+
 ## Encode
 
 ```python
 from coffeejson import dumps, encode_payload, share_url
 
 doc = {
-    "coffeejson": "1.2",
+    "coffeejson": "1.3",
     "recipes": [
         {
             "title": "Everyday V60",
@@ -139,7 +179,7 @@ doc = {
     ],
 }
 print(share_url(doc))  # https://coffeejson.org/r?d=eN… (zlib-compressed by default)
-print(encode_payload(doc))  # eyJjb2ZmZWVqc29uIjoiMS4xIi… (plain)
+print(encode_payload(doc))  # eyJjb2ZmZWVqc29uIjoiMS4zIi… (plain)
 text = dumps(doc)  # the File binding: UTF-8 JSON, no byte-order mark
 ```
 
@@ -158,8 +198,8 @@ writes the same bytes to a binary file.
 
 The package also vends every closed vocabulary the schema defines
 (`BREW_METHODS`, `STEP_KINDS`, `PROCESSES`, `ROAST_LEVELS`, the unit sets, …),
-the gear registry's labels (`GEAR_LABELS`, `gear_label`), the unit conversions
-(`convert_measurement`), and `FORMAT_VERSION`, `SUPPORTED_MAJOR`, `MEDIA_TYPE`
+the gear registry's names (`GEAR_LABELS`, `gear_labels_for`, `gear_label`), the
+unit conversions (`convert_measurement`), and `FORMAT_VERSION`, `SUPPORTED_MAJOR`, `MEDIA_TYPE`
 and `MAX_PAYLOAD_BYTES`.
 
 ## Public API
@@ -170,14 +210,15 @@ It holds:
 - Decode: `decode_scanned`, `decode_payload`, `decode_document_text`,
   `decode_document_bytes`, `check_envelope`, `DecodeError`, `DecodeErrorKind`,
   `DECODE_ERROR_KINDS`, `MAX_PAYLOAD_BYTES`
-- Validate: `validate`, `is_valid`, `load_schema`, `Issue`
+- Validate: `validate`, `is_valid`, `gear_registry_issues`, `load_schema`, `Issue`
 - Normalize: `normalize`, `NormalizedDoc`, `NormalizedRecipe`, `NormalizedBean`,
   `NormalizedTasting`, `NormalizedStep`, `NormalizedGrind`, `NormalizedParty`,
   `NormalizedOriginItem`, `NormalizedAddition`, `NormalizedFilter`,
   `NormalizedGenerator`, `NormalizedPerceived`, `NormalizedMeasured`,
   `Measurement`
 - Encode: `encode_payload`, `share_url`, `dumps`, `dump`
-- Units and gear: `convert_measurement`, `UnitSystem`, `gear_label`, `GEAR_LABELS`
+- Units and gear: `convert_measurement`, `UnitSystem`, `gear_label`,
+  `gear_labels_for`, `GEAR_LABELS`
 - Version: `FORMAT_VERSION`, `SUPPORTED_MAJOR`, `MEDIA_TYPE`
 - Vocabularies: `BREW_METHODS`, `STEP_KINDS`, `DEFAULT_STEP_KIND`, `PROCESSES`,
   `ROAST_LEVELS`, `BEAN_FORMS`, `FILTER_MATERIALS`, `GRIND_SIZES`,
@@ -194,6 +235,8 @@ python -m coffeejson decode 'https://coffeejson.org/r?d=…'
 python -m coffeejson encode recipe.json [--compress] [--url] [--host apps.example]
 ```
 
+`validate --strict` uses the authoring schema and reports what
+`gear_registry_issues` does.
 `decode` prints the decoded document as indented JSON with its members, order,
 `null`s and ids unchanged; only `encode` rewrites, as `dumps` does. Each command
 exits 0 on success, 1 when the document or the file fails, and 2 on a usage error.
@@ -221,30 +264,31 @@ exits 0 on success, 1 when the document or the file fails, and 2 on a usage erro
 
 ## Conformance
 
-Measured against the specification repository at tag `1.2` (commit `7d172c4`),
-with `uv run pytest -q` (742 tests, all passing, none skipped):
+Measured against the specification repository at tag `1.3` (commit `1c2ae95`),
+with `uv run pytest -q` (912 tests, all passing, none skipped):
 
 | Line | What | Result |
 | --- | --- | --- |
 | 1 | every `fixtures/valid/*.json` validates | 50 / 50 |
 | 2 | every `fixtures/invalid/*.json` fails on the `Fails on` token its `fixtures/README.md` row declares | 62 / 62 |
 | 2 | …and still decodes, or is refused by the envelope check with the right kind (6 fixtures) | 62 / 62 |
-| 3 | every `recipes/*.json` corpus document validates (`catalog.json` is the index, not a document) | 86 / 86 |
+| 3 | every `recipes/*.json` corpus document validates (`catalog.json` is the index, not a document) | 91 / 91 |
 | 4 | every scan vector in `fixtures/transport/scan-vectors.json` decodes to its document or rejects with its `kind` | 43 / 43 |
 | 5 | every `document` vector round-trips plain, compressed and through `share_url` | 57 / 57 (19 × 3) |
 | 6 | `fixtures/transport/bom-prefixed-file.json` keeps its mark, decodes and validates | 1 / 1 |
-| 7 | the authoring schema accepts every valid fixture and corpus document but the four runtime-leniency fixtures | 132 / 132 |
+| 7 | the authoring schema accepts every valid fixture and corpus document but the four runtime-leniency fixtures | 137 / 137 |
 | 7 | …and rejects what the runtime schema accepts (a typo'd member, and four more probes) | 5 / 5 |
+| 7 | the gear registry lookup reports nothing on the same documents | 137 / 137 |
 | 8 | the vendored schemas and gear registry are byte-identical to the specification's | 3 / 3 |
 | 9 | every closed set vended equals the schema's `enum` for its member, in order | 16 / 16 |
-| 10 | `normalize` derivation tests | 72 / 72 |
+| 10 | `normalize` derivation tests | 75 / 75 |
 
 The plain payloads of all 13 plain `document` vectors are also reproduced byte
 for byte by `encode_payload`. Reproduce with:
 
 ```sh
 git clone https://github.com/coffeejson-org/coffeejson ../coffeejson
-git -C ../coffeejson checkout 1.2
+git -C ../coffeejson checkout 1.3
 uv run pytest -q
 ```
 

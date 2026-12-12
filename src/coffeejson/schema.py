@@ -236,7 +236,8 @@ def _issues(error: ValidationError) -> Iterator[Issue]:
 
 def validate(value: object, *, strict: bool = False) -> list[Issue]:
     """Every violation of the runtime schema, or of the authoring schema when
-    ``strict`` is true. An empty list means the value validates."""
+    ``strict`` is true. An empty list means the value validates. Neither schema
+    lists gear ids: :func:`coffeejson.gear_registry_issues` looks those up."""
     instance: Any = value
     return [i for e in _validator(strict).iter_errors(instance) for i in _issues(e)]
 

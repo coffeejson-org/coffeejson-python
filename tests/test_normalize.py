@@ -15,13 +15,13 @@ from coffeejson import (
     NormalizedRecipe,
     convert_measurement,
     gear_label,
+    gear_labels_for,
     normalize,
 )
 from coffeejson._units import GRAMS_PER_OUNCE
 
-REGISTRY_LABELS = {
-    e["id"]: e["label"] for e in load_json(SPEC_DIR / "registries" / "gear.json")["gear"]
-}
+REGISTRY = load_json(SPEC_DIR / "registries" / "gear.json")["gear"]
+REGISTRY_LABELS = {e["id"]: e["label"] for e in REGISTRY}
 
 
 def g(value: float) -> dict[str, Any]:
@@ -354,6 +354,33 @@ def test_bundled_labels_match_the_registry_with_aliases() -> None:
     for entry in load_json(SPEC_DIR / "registries" / "gear.json")["gear"]:
         expected.update({alias: entry["label"] for alias in entry.get("aliases", ())})
     assert dict(GEAR_LABELS) == expected
+
+
+def test_a_language_shows_the_makers_name_where_the_registry_has_one_else_the_label() -> None:
+    languages = {lang for e in REGISTRY for lang in e.get("names", ())}
+    assert "ja" in languages
+    for lang in languages:
+        expected = {
+            gear_id: e.get("names", {}).get(lang, {}).get("name", e["label"])
+            for e in REGISTRY
+            for gear_id in (e["id"], *e.get("aliases", ()))
+        }
+        assert dict(gear_labels_for(lang)) == expected
+        assert expected != dict(GEAR_LABELS)
+
+
+def test_a_language_tag_narrows_before_it_falls_back_to_the_labels() -> None:
+    assert gear_labels_for("ja-JP") == gear_labels_for("ja")
+    for tag in (None, "", "en", "en-US", "fr", "-ja", "constructor"):
+        assert gear_labels_for(tag) == GEAR_LABELS
+
+
+def test_gear_label_composes_for_the_readers_language() -> None:
+    japanese = gear_labels_for("ja")
+    assert gear_label({"id": "hario-v60", "variant": "02"}, japanese) == "V60透過ドリッパー 02"
+    assert gear_label({"id": "hario-v60-switch"}, japanese) == "浸漬式ドリッパー スイッチ"
+    assert gear_label({"id": "comandante-c40"}, japanese) == REGISTRY_LABELS["comandante-c40"]
+    assert gear_label({"id": "not-registered", "label": "Prototype"}, japanese) == "Prototype"
 
 
 def test_gear_ids_follow_the_registry_renames_and_removals() -> None:

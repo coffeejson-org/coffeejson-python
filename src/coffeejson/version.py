@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-FORMAT_VERSION: Final = "1.2"
+FORMAT_VERSION: Final = "1.3"
 """The version a document emitted by this build states."""
 
 SUPPORTED_MAJOR: Final = "1"
@@ -17,5 +17,5 @@ A different major is a different format
 """
 
 MEDIA_TYPE: Final = "application/vnd.coffeejson+json"
-"""The format's reserved media type, for ``Content-Type``, ``Accept`` and file
+"""The format's media type, for ``Content-Type``, ``Accept`` and file
 associations (https://coffeejson.org/docs/spec/07-versioning#media-type)."""

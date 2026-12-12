@@ -518,7 +518,7 @@
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "description": "Canonical registry slug (lowercase kebab-case — schema-enforced), or the literal \"custom\" for off-registry gear. Matching is byte-exact, so the producer gate rejects the case/space/underscore typos that would silently fail every registry match."
         },
-        "brand": { "type": "string", "description": "Normalized brand name for OFF-registry gear, e.g. Modbar. With a known id the registry supplies it and a producer omits it; the strict authoring schema enforces that." },
+        "brand": { "type": "string", "description": "Normalized brand name for OFF-registry gear, e.g. Modbar. With a known id the registry supplies it and a producer omits it; the strict authoring check reports it against the registry file." },
         "model": { "type": "string", "description": "Normalized model name for OFF-registry gear, e.g. AV. Names the product, not which one of it \u2014 a size, material or generation is `variant`. With a known id the registry supplies it and a producer omits it." },
         "variant": {
           "type": "string",
@@ -526,7 +526,7 @@
         },
         "label": {
           "type": "string",
-          "description": "Display string / fallback. Required when id is \"custom\"."
+          "description": "The name to display. Required when id is \"custom\", and a producer writes it beside a registry id as well, so a consumer whose registry lacks the id still shows a name."
         }
       },
       "allOf": [

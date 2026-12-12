@@ -5,6 +5,29 @@ All notable changes to this package are recorded here. The format follows
 follows [Semantic Versioning](https://semver.org/) independently of the
 format's own version.
 
+## [Unreleased]
+
+Built for CoffeeJSON 1.3. Every 1.x document still reads.
+
+### Added
+
+- `gear_labels_for(lang)` gives the gear names to show a reader of a language:
+  the name the maker publishes in it where the registry has one, else the
+  label. `ja-JP` narrows to `ja`. Pass the result to `gear_label`.
+- `gear_registry_issues(document)` reports `brand` or `model` beside a gear
+  `id` the registry carries, as `Issue`s with the keyword `registry`. A newer
+  `gear.json`, parsed, can be passed as the second argument.
+
+### Changed
+
+- `FORMAT_VERSION` is `"1.3"`, and the vendored schemas and gear registry are
+  the 1.3 release's.
+- `validate(document, strict=True)` and `is_valid(document, strict=True)` no
+  longer reject `brand` or `model` beside a registered gear `id`, because the
+  1.3 authoring schema lists no gear ids. Call `gear_registry_issues` for that
+  check. `python -m coffeejson validate --strict` runs both, and reports it
+  with the keyword `registry` where it was `not`.
+
 ## [0.2.0] - 2026-12-01
 
 Built for CoffeeJSON 1.2. Every 1.x document still reads.

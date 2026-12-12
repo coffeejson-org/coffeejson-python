@@ -169,7 +169,7 @@ def test_error_kinds_match_the_reference_implementation() -> None:
 
 
 def test_constants() -> None:
-    assert FORMAT_VERSION == "1.2"
+    assert FORMAT_VERSION == "1.3"
     assert SUPPORTED_MAJOR == "1"
     assert MEDIA_TYPE == "application/vnd.coffeejson+json"
     assert MAX_PAYLOAD_BYTES == 8192
@@ -485,10 +485,44 @@ def test_cli_failures(tmp_path: Any, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["validate", str(tmp_path / "missing.json")]) == 1
 
 
+def test_cli_validate_strict_reports_what_the_registry_supplies(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    doc = load_json(SPEC_DIR / "fixtures" / "valid" / "typical-pour-over.json")
+    doc["recipes"][0]["brewer"] = {"id": "hario-v60", "brand": "Hario"}
+    source = tmp_path / "doc.json"
+    source.write_text(dumps(doc), encoding="utf-8")
+    assert main(["validate", str(source)]) == 0
+    capsys.readouterr()
+    assert main(["validate", "--strict", str(source)]) == 1
+    printed = capsys.readouterr()
+    assert printed.out == (
+        "/recipes/0/brewer: registry: brand and model belong to gear the registry lacks, "
+        'and the registry supplies them for "hario-v60"\n'
+    )
+    assert printed.err == f"{source}: 1 issue(s)\n"
+
+
+def test_cli_reads_either_file_extension(tmp_path: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    from coffeejson.cli import main
+
+    data = (SPEC_DIR / "fixtures" / "valid" / "typical-pour-over.json").read_bytes()
+    encoded = []
+    for name in ("doc.json", "doc.coffeejson"):
+        (tmp_path / name).write_bytes(data)
+        assert main(["validate", "--strict", str(tmp_path / name)]) == 0
+        capsys.readouterr()
+        assert main(["encode", str(tmp_path / name)]) == 0
+        encoded.append(capsys.readouterr().out)
+    assert encoded[0] == encoded[1]
+
+
 def test_cli_decode_ignores_ascii_whitespace_only(capsys: pytest.CaptureFixture[str]) -> None:
     from coffeejson.cli import main
 
-    payload = _b64url(b'{"coffeejson":"1.2","beans":[{}]}')
+    payload = _b64url(b'{"coffeejson":"1.3","beans":[{}]}')
     assert main(["decode", f" \t{payload}\n"]) == 0
     capsys.readouterr()
     for mark in ("\u0085", "\u00a0", "\ufeff"):
