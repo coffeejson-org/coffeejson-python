@@ -39,7 +39,11 @@ def document_warnings(document: object) -> list[Issue]:
                 else f"a consumer does not know basis {json.dumps(basis, ensure_ascii=False)} "
                 "and derives it from the quantities"
             )
-            warn((*at, "method"), f'"espresso" without basis "yield": {read}')
+            warn(
+                (*at, "method"),
+                f'"espresso" without basis "yield": {read}; set "basis" to "yield", '
+                'give the drink\'s mass as "yield", and remove any "water" and "ratio"',
+            )
         outside = _outside_window(num(recipe.get("finish_s")), recipe.get("finish_window_s"))
         if outside is not None:
             warn((*at, "finish_s"), outside)

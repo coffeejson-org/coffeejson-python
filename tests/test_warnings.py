@@ -89,6 +89,28 @@ def test_an_espresso_recipe_whose_basis_is_not_text_is_read_on_the_water_basis()
         assert "reads a water-basis recipe" in warning.message
 
 
+def test_the_espresso_warning_ends_with_the_whole_mend_and_the_mend_ends_it() -> None:
+    # The schema forbids both "water" and "ratio" on a yield basis, so a message
+    # that named one of them would lead from this warning to an error.
+    mend = (
+        '; set "basis" to "yield", give the drink\'s mass as "yield", '
+        'and remove any "water" and "ratio"'
+    )
+    as_written: list[dict[str, Any]] = [
+        {"yield": g(36)},
+        {"yield": g(36), "ratio": 2},
+        {"water": g(36)},
+        {"water": g(36), "ratio": 2, "basis": "water"},
+        {"yield": g(36), "basis": "espresso"},
+    ]
+    for members in as_written:
+        [warning] = document_warnings(doc(method="espresso", **members))
+        assert warning.message.endswith(mend)
+    mended = doc(method="espresso", basis="yield", **{"yield": g(36)})
+    assert document_warnings(mended) == []
+    assert validate(mended, strict=True) == []
+
+
 def test_a_target_at_or_below_0_is_no_target() -> None:
     # Neither low, nor what a later one is held against.
     assert paths(steps(g(50), g(0), g(250))) == []

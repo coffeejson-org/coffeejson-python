@@ -5,6 +5,17 @@ All notable changes to this package are recorded here. The format follows
 follows [Semantic Versioning](https://semver.org/) independently of the
 format's own version.
 
+## [Unreleased]
+
+### Changed
+
+- The `document_warnings` message for `method: "espresso"` without
+  `basis: "yield"` ends with what to do: set the basis, give the yield, and
+  remove `water` and `ratio`. Without it, adding the `ratio` that `validate`
+  asks for made a valid recipe that reads its yield as brew water.
+- The README says that `ounce` is a weight, and how to write fluid ounces of
+  water.
+
 ## [0.4.0] - 2026-12-24
 
 Built for CoffeeJSON 1.4. Every 1.x document still reads.

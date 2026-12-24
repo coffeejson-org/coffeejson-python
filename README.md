@@ -88,6 +88,9 @@ such as `coffee.unit` or `author.name`) and `message`. Pass `strict=True` to lin
 with the [authoring schema](https://coffeejson.org/schema/authoring/1.0), which
 closes every object so a typo'd member fails loudly.
 
+`ounce` is a weight, so `{"value": 32, "unit": "ounce"}` of water is valid and is
+907 g. Write fluid ounces of water as `milliliter`, about 29.6 to the fluid ounce.
+
 Neither schema lists gear ids. `gear_registry_issues` looks them up in the
 [gear registry](https://coffeejson.org/docs/spec/06-vocabularies#gear-registry)
 and reports `brand` or `model` beside an `id` the registry carries, since the
@@ -310,7 +313,7 @@ parser's message for `not_json`, and its words can change between releases.
 ## Conformance
 
 Measured against the specification repository at tag `1.4` (commit `4e684dd`),
-with `uv run pytest -q` (1140 tests, all passing, none skipped):
+with `uv run pytest -q` (1142 tests, all passing, none skipped):
 
 | Line | What | Result |
 | --- | --- | --- |
