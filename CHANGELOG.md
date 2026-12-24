@@ -5,7 +5,7 @@ All notable changes to this package are recorded here. The format follows
 follows [Semantic Versioning](https://semver.org/) independently of the
 format's own version.
 
-## [Unreleased]
+## [0.4.1] - 2026-12-25
 
 ### Changed
 
