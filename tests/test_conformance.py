@@ -1,12 +1,14 @@
 """The fixture corpus and the recipe corpus against the shipped schemas.
 
-Lines 1, 2, 3 and 7 of README § Conformance: every valid fixture validates; every invalid fixture
-fails for the reason its catalog row states and still decodes; every corpus
-document validates; the authoring schema is strict where the runtime is open.
+Lines 1, 2, 3, 7 and 11 of README § Conformance: every valid fixture validates;
+every invalid fixture fails for the reason its catalog row states and still
+decodes; every corpus document validates; the authoring schema is strict where
+the runtime is open; every repair vector reads as the document it states.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -19,6 +21,7 @@ import pytest
 from conftest import (
     CORPUS,
     INVALID_FIXTURES,
+    REPAIR_VECTORS,
     REPO_ROOT,
     SPEC_DIR,
     VALID_FIXTURES,
@@ -31,9 +34,12 @@ from conftest import (
 from coffeejson import (
     DecodeError,
     Issue,
+    check_envelope,
     decode_document_bytes,
+    document_warnings,
     gear_registry_issues,
     is_valid,
+    normalize,
     schema,
     validate,
 )
@@ -50,6 +56,7 @@ ENVELOPE_REJECTED = {
     "version-prefixed.json": "unsupported_version",
     "no-collections.json": "empty_document",
     "empty-collections.json": "empty_document",
+    "recipes-element-not-an-object.json": "empty_document",
 }
 
 # Fixtures that exist to prove runtime leniency, exempt from the strict pass by
@@ -330,6 +337,39 @@ def test_the_registry_lookup_is_total(value: object) -> None:
     assert gear_registry_issues(value) == []
 
 
+# -- The repair vectors -------------------------------------------------------
+
+
+@pytest.mark.parametrize("vector", REPAIR_VECTORS, ids=lambda v: str(v["name"]))
+def test_a_repair_vector_reads_as_it_states_or_is_refused_for_its_reason(
+    vector: dict[str, Any],
+) -> None:
+    document = vector["document"]
+    accepted = vector.get("document_conformant") is True
+    assert is_valid(document, strict=True) is accepted
+    if "refuse" in vector:
+        with pytest.raises(DecodeError) as caught:
+            check_envelope(document)
+        assert caught.value.kind == vector["refuse"]
+        return
+    if "extraction_yields" in vector:
+        derived = [t.extraction_yield for t in normalize(document).tastings]
+        assert derived == vector["extraction_yields"]
+        return
+    reads_as = vector["reads_as"]
+    assert is_valid(reads_as) is (vector.get("reads_as_conformant") is not False)
+    assert check_envelope(document) is document
+    assert normalize(document) == normalize(reads_as)
+
+
+def test_reading_a_document_that_breaks_a_rule_leaves_it_as_it_was() -> None:
+    for vector in REPAIR_VECTORS:
+        before = copy.deepcopy(vector["document"])
+        normalize(vector["document"])
+        document_warnings(vector["document"])
+        assert vector["document"] == before, vector["name"]
+
+
 # -- Issue reporting ---------------------------------------------------------
 
 
@@ -448,7 +488,15 @@ def test_the_uri_validator_floor_covers_the_rules_the_fixtures_need() -> None:
 
 
 @pytest.mark.parametrize(
-    "missing", ["recipes", "fixtures/valid", "fixtures/invalid", "fixtures/transport"]
+    "missing",
+    [
+        "recipes",
+        "fixtures/valid",
+        "fixtures/invalid",
+        "fixtures/transport",
+        "fixtures/repair",
+        "fixtures/warning",
+    ],
 )
 def test_a_checkout_missing_a_corpus_fails_the_run(missing: str, tmp_path: Path) -> None:
     partial = tmp_path / "spec"

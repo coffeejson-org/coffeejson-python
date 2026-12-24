@@ -182,11 +182,16 @@ def _validator(strict: bool) -> Validator:
     return validator
 
 
+def pointer_of(path: Sequence[str | int]) -> str:
+    """An issue's path as a JSON Pointer (RFC 6901), the form the format's
+    warning vectors and its own command line state a place in."""
+    return "".join("/" + str(s).replace("~", "~0").replace("/", "~1") for s in path)
+
+
 def _named_segments(path: Sequence[str | int]) -> list[str]:
     # The segments of the ajv instance path (a JSON Pointer) that name
     # something: array indices, and any all-digit member name, dropped.
-    pointer = "".join("/" + str(s).replace("~", "~0").replace("/", "~1") for s in path)
-    return [s for s in pointer.split("/") if s and not _ALL_DIGITS.fullmatch(s)]
+    return [s for s in pointer_of(path).split("/") if s and not _ALL_DIGITS.fullmatch(s)]
 
 
 def leaf_of(path: Sequence[str | int], missing: str | None = None) -> str:

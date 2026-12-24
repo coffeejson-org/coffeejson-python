@@ -4,6 +4,7 @@ decoder's edges the scan vectors do not pin."""
 from __future__ import annotations
 
 import base64
+import dataclasses
 import io
 import json
 import os
@@ -169,7 +170,7 @@ def test_error_kinds_match_the_reference_implementation() -> None:
 
 
 def test_constants() -> None:
-    assert FORMAT_VERSION == "1.3"
+    assert FORMAT_VERSION == "1.4"
     assert SUPPORTED_MAJOR == "1"
     assert MEDIA_TYPE == "application/vnd.coffeejson+json"
     assert MAX_PAYLOAD_BYTES == 8192
@@ -248,7 +249,7 @@ def test_only_json_is_json() -> None:
     assert _kind(decode_payload, _b64url(zlib.compress(b""))) == "not_json"
     # Deep nesting decodes where the interpreter's parser can hold it and is
     # `not_json` where it cannot; it never escapes as anything but DecodeError.
-    deep = b'{"coffeejson":"1.1","recipes":[' + b"[" * 4000 + b"]" * 4000 + b"]}"
+    deep = b'{"coffeejson":"1.1","recipes":[{}],"x":' + b"[" * 4000 + b"]" * 4000 + b"}"
     assert len(deep) <= MAX_PAYLOAD_BYTES
     try:
         assert len(decode_payload(_b64url(deep))["recipes"]) == 1
@@ -287,10 +288,74 @@ def test_file_bindings_discard_one_byte_order_mark() -> None:
         ({"coffeejson": "1.1", "beans": [], "recipes": []}, "empty_document"),
         ({"coffeejson": "1.1", "tastings": [{}]}, "empty_document"),
         ({"coffeejson": "1.1", "recipes": {"title": "x"}}, "empty_document"),
+        ({"coffeejson": "1.1", "recipes": [17, None, "x", []]}, "empty_document"),
+        ({"coffeejson": "1.1", "beans": [None], "recipes": ["Sunday V60"]}, "empty_document"),
     ],
 )
 def test_envelope_rejections(value: Any, kind: str) -> None:
     assert _kind(check_envelope, value) == kind
+
+
+def test_a_collection_element_that_is_not_an_object_does_not_count() -> None:
+    for doc in (
+        {"coffeejson": "1.0", "recipes": [17, {"title": "t"}]},
+        {"coffeejson": "1.0", "beans": [None, {"name": "b"}], "recipes": [17]},
+        {"coffeejson": "1.0", "recipes": [17, {}]},
+    ):
+        assert check_envelope(doc) is doc
+    assert _kind(decode_document_text, '{"coffeejson":"1.0","recipes":[17]}') == "empty_document"
+    only_null = _b64url(b'{"coffeejson":"1.0","beans":[null]}')
+    assert _kind(decode_payload, only_null) == "empty_document"
+
+
+def _detail(call: Any, *args: Any) -> str | None:
+    with pytest.raises(DecodeError) as caught:
+        call(*args)
+    return caught.value.detail
+
+
+NOT_AN_OBJECT = "the JSON is not an object"
+NO_VERSION = 'no "coffeejson" member'
+VERSION_NOT_TEXT = '"coffeejson" is not a string'
+NOTHING_CARRIED = 'neither "beans" nor "recipes" is an array that holds an object'
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ([{"title": "V60"}], NOT_AN_OBJECT),
+        ("1.3", NOT_AN_OBJECT),
+        ({"title": "V60"}, NO_VERSION),
+        ({"coffeejson": 1.3}, VERSION_NOT_TEXT),
+        ({"coffeejson": None}, VERSION_NOT_TEXT),
+    ],
+)
+def test_not_a_document_says_which_of_three_things_it_found(value: Any, reason: str) -> None:
+    assert _kind(check_envelope, value) == "not_a_document"
+    assert _detail(check_envelope, value) == reason
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [{"recipe": {"title": "V60"}}, {"beans": [], "recipes": []}, {"recipes": [17]}],
+    ids=["a-singular-recipe", "empty-arrays", "an-array-with-no-object"],
+)
+def test_empty_document_names_both_collections(rest: dict[str, Any]) -> None:
+    value = {"coffeejson": "1.0", **rest}
+    assert _kind(check_envelope, value) == "empty_document"
+    assert _detail(check_envelope, value) == NOTHING_CARRIED
+
+
+def test_an_unsupported_version_is_still_the_version_alone() -> None:
+    assert _detail(check_envelope, {"coffeejson": "2.0", "recipes": [{}]}) == "2.0"
+
+
+def test_a_refusal_s_reasons_are_the_reference_implementation_s() -> None:
+    source = (SPEC_DIR / "packages" / "core" / "src" / "codec.ts").read_text("utf-8")
+    for reason in (NOT_AN_OBJECT, NO_VERSION, VERSION_NOT_TEXT, NOTHING_CARRIED):
+        assert json.dumps(reason) in source or f"'{reason}'" in source
+    command = (SPEC_DIR / "packages" / "cli" / "src" / "cli.ts").read_text("utf-8")
+    assert ": write the version as MAJOR.MINOR" in command
 
 
 def test_envelope_gates_on_the_major_only() -> None:
@@ -447,6 +512,26 @@ def test_lone_surrogates_are_escaped() -> None:
     assert "\\ud800" in dumps(doc)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        normalize({"coffeejson": "1.3", "recipes": [{"title": "x"}]}),
+        dataclasses.asdict(normalize({"coffeejson": "1.3", "recipes": [{"title": "x"}]})),
+        {},
+        {"coffeejson": None, "recipes": []},
+        {"coffeejson": 1.3, "recipes": []},
+        [],
+        "{}",
+        None,
+    ],
+    ids=["view", "view-as-dict", "empty", "null", "number", "array", "text", "none"],
+)
+def test_a_value_that_is_not_a_document_is_refused_not_made_a_dead_link(value: Any) -> None:
+    for encode in (encode_payload, share_url):
+        with pytest.raises(TypeError, match="`coffeejson` version"):
+            encode(value)
+
+
 def test_encoder_refuses_a_payload_past_the_cap() -> None:
     doc = {"coffeejson": "1.1", "recipes": [{"title": "x" * MAX_PAYLOAD_BYTES}]}
     with pytest.raises(ValueError, match="8192"):
@@ -497,6 +582,98 @@ def test_cli_failures(tmp_path: Any, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["validate", str(tmp_path / "missing.json")]) == 1
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ('{ "title": "V60", "coffee": { "value": 15, "unit": "gram" } }', NO_VERSION),
+        ('{ "coffeejson": 1.3, "recipes": [ { "title": "V60" } ] }', VERSION_NOT_TEXT),
+        ('[ { "title": "V60" } ]', NOT_AN_OBJECT),
+    ],
+    ids=["no-envelope", "a-version-written-as-a-number", "a-list"],
+)
+def test_cli_says_what_makes_a_file_no_document(
+    text: str, line: str, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    source = tmp_path / "x.json"
+    source.write_text(text, encoding="utf-8")
+    assert main(["validate", str(source)]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", f"error: not_a_document ({line})\n")
+
+
+def test_cli_says_why_a_document_is_empty_and_where_json_breaks(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    source = tmp_path / "x.json"
+    source.write_text('{ "coffeejson": "1.3", "recipe": { "title": "V60" } }', encoding="utf-8")
+    assert main(["validate", str(source)]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", f"error: empty_document ({NOTHING_CARRIED})\n")
+    source.write_text('{ "coffeejson": "1.3", "recipes": [ { "title": "V60" }, ] }', "utf-8")
+    assert main(["validate", str(source)]) == 1
+    assert re.fullmatch(r"error: not_json \(.+\)\n", capsys.readouterr().err)
+
+
+@pytest.mark.parametrize(
+    ("version", "reason"),
+    [
+        ("1.3.0", "1.3.0: write the version as MAJOR.MINOR"),
+        ("v1.3", "v1.3: write the version as MAJOR.MINOR"),
+        ("", ": write the version as MAJOR.MINOR"),
+        ("2.0", "2.0"),
+    ],
+    ids=["a-patch-number", "a-prefix", "empty", "a-major-it-does-not-read"],
+)
+def test_cli_says_how_to_write_a_version_outside_major_minor(
+    version: str, reason: str, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    source = tmp_path / "x.json"
+    source.write_text(json.dumps({"coffeejson": version, "recipes": [{}]}), encoding="utf-8")
+    assert main(["validate", str(source)]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", f"error: unsupported_version ({reason})\n")
+
+
+def test_cli_keeps_a_reason_on_one_line_whatever_the_file_holds(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    source = tmp_path / "x.json"
+    source.write_text('{ "coffeejson": "1.3\\n\\u001b[2J\\u009bx\\u2028" }', encoding="utf-8")
+    assert main(["validate", str(source)]) == 1
+    err = capsys.readouterr().err
+    assert err == (
+        "error: unsupported_version "
+        "(1.3\\u000a\\u001b[2J\\u009bx\\u2028: write the version as MAJOR.MINOR)\n"
+    )
+
+
+def test_cli_keeps_an_issue_on_one_line_whatever_key_the_file_holds(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    recipe = {**MINIMAL["recipes"][0], "lang": "ja"}
+    doc = {"coffeejson": "1.2", "recipes": [recipe]}
+    recipe["localizations"] = {"x\n\u001b[2Jy": {"title": 5}}
+    source = tmp_path / "x.json"
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    assert main(["validate", str(source)]) == 1
+    out = capsys.readouterr().out
+    assert "\u001b" not in out
+    assert [line.partition(":")[0] for line in out.splitlines()] == [
+        "/recipes/0/localizations",
+        "/recipes/0/localizations/x\\u000a\\u001b[2Jy/title",
+    ]
+
+
 def test_cli_validate_strict_reports_what_the_registry_supplies(
     tmp_path: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -514,6 +691,24 @@ def test_cli_validate_strict_reports_what_the_registry_supplies(
         "/recipes/0/brewer: registry: brand and model belong to gear the registry lacks, "
         'and the registry supplies them for "hario-v60"\n'
     )
+    assert printed.err == f"{source}: 1 issue(s)\n"
+
+
+def test_cli_validate_prints_an_issue_that_two_rules_find_once(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from coffeejson.cli import main
+
+    doc = load_json(SPEC_DIR / "fixtures" / "valid" / "typical-pour-over.json")
+    # A second bean brings in the authoring rule that each recipe names its own.
+    doc["beans"] = [{"id": "a", "name": "Nano Challa"}, {"id": "b", "name": "Chelbesa"}]
+    doc["recipes"][0]["bean_ref"] = "a"
+    doc["recipes"].insert(0, 17)
+    source = tmp_path / "doc.json"
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    assert main(["validate", "--strict", str(source)]) == 1
+    printed = capsys.readouterr()
+    assert printed.out == "/recipes/0: type: 17 is not of type 'object'\n"
     assert printed.err == f"{source}: 1 issue(s)\n"
 
 

@@ -3,6 +3,7 @@ implementation derives."""
 
 from __future__ import annotations
 
+import decimal
 from typing import Any
 
 import pytest
@@ -11,14 +12,19 @@ from conftest import CORPUS, SPEC_DIR, VALID_FIXTURES, load_json
 from coffeejson import (
     GEAR_LABELS,
     Measurement,
+    NormalizedAddition,
     NormalizedFilter,
+    NormalizedFinishWindow,
+    NormalizedMeasured,
+    NormalizedOriginItem,
     NormalizedRecipe,
+    NormalizedStep,
     convert_measurement,
     gear_label,
     gear_labels_for,
     normalize,
 )
-from coffeejson._units import GRAMS_PER_OUNCE
+from coffeejson._units import GRAMS_PER_OUNCE, convert_mass_value, convert_water_value
 
 REGISTRY = load_json(SPEC_DIR / "registries" / "gear.json")["gear"]
 REGISTRY_LABELS = {e["id"]: e["label"] for e in REGISTRY}
@@ -26,6 +32,10 @@ REGISTRY_LABELS = {e["id"]: e["label"] for e in REGISTRY}
 
 def g(value: float) -> dict[str, Any]:
     return {"value": value, "unit": "gram"}
+
+
+def ml(value: float) -> dict[str, Any]:
+    return {"value": value, "unit": "milliliter"}
 
 
 def recipe(**members: Any) -> NormalizedRecipe:
@@ -82,10 +92,81 @@ def test_ratio_converts_both_operands_to_grams() -> None:
     assert r.ratio == pytest.approx(15)
 
 
-def test_stated_ratio_stands_where_water_has_no_mass() -> None:
-    r = recipe(coffee=g(15), water={"value": 250, "unit": "milliliter"}, ratio=16)
-    assert r.ratio == 16
-    assert r.water == Measurement(unit="milliliter", value=250)
+def test_brew_water_by_volume_counts_1_ml_as_1_g_and_keeps_its_unit() -> None:
+    r = recipe(coffee=g(15), water=ml(225))
+    assert r.ratio == 15
+    assert r.ratio_derived is False
+    assert r.water == Measurement(unit="milliliter", value=225)
+    ounces = recipe(coffee={"value": 0.5, "unit": "ounce"}, water=ml(225))
+    assert ounces.ratio == pytest.approx(225 / (0.5 * GRAMS_PER_OUNCE))
+
+
+def test_a_ratio_stated_beside_water_by_volume_is_read_as_one_beside_a_mass() -> None:
+    assert recipe(coffee=g(15), water=ml(225), ratio=15).ratio == 15
+    # The measurements are authoritative, by volume as by mass.
+    assert recipe(coffee=g(15), water=ml(225), ratio=16).ratio == 15
+    assert recipe(water=ml(225), ratio=16).ratio == 16
+    coupled = recipe(
+        coffee={"min": 25, "max": 45, "unit": "gram"},
+        water={"min": 375, "max": 675, "unit": "milliliter"},
+        ratio=15,
+    )
+    assert coupled.ratio == 15
+    assert coupled.ratio_derived is False
+
+
+def test_a_window_of_water_by_volume_reduces_as_a_window_of_mass_does() -> None:
+    r = recipe(coffee=g(15), water={"min": 200, "max": 250, "unit": "milliliter"})
+    assert r.ratio == 15
+    assert r.ratio_derived is True
+    assert r.water == Measurement(unit="milliliter", min=200, max=250)
+
+
+def test_the_conversion_is_for_brew_water_alone() -> None:
+    assert recipe(coffee=ml(15), water=g(225)).ratio is None
+    assert recipe(coffee=ml(15), water=ml(225)).ratio is None
+    assert recipe(basis="yield", coffee=g(18), **{"yield": ml(36)}).ratio is None
+    doc = tasting_doc({"coffee": g(18)}, {"measured": {"tds": 9, "yield": ml(36)}})
+    assert normalize(doc).tastings[0].extraction_yield is None
+    assert convert_water_value(225, "milliliter", "gram") == 225
+    assert convert_water_value(225, "gram", "milliliter") == 225
+    assert convert_water_value(8, "ounce", "milliliter") == pytest.approx(8 * GRAMS_PER_OUNCE)
+    assert convert_water_value(225, "milliliter", "celsius") is None
+    assert convert_mass_value(225, "milliliter", "gram") is None
+
+
+def test_a_yield_basis_recipe_has_no_water_stated_or_not() -> None:
+    r = recipe(basis="yield", coffee=g(15), water=g(50), ratio=3, **{"yield": g(36)})
+    assert r.water is None
+    assert r.ratio == 2.4
+
+
+def test_a_ratio_taken_from_a_window_s_midpoint_says_it_is_derived() -> None:
+    window = {"min": 240, "max": 260, "unit": "gram"}
+    assert recipe(coffee=g(15), water=window).ratio_derived is True
+    assert recipe(coffee=g(15), water=g(250)).ratio_derived is False
+    assert recipe(basis="yield", coffee=g(18), **{"yield": window}).ratio_derived is True
+    # The author's number, even where the midpoints give the same one.
+    coupled = {"min": 25, "max": 45, "unit": "gram"}
+    water = {"min": 375, "max": 675, "unit": "gram"}
+    assert recipe(coffee=coupled, water=water, ratio=15).ratio_derived is False
+
+
+def test_an_addition_keeps_what_the_document_states() -> None:
+    milk = {
+        "type": "milk",
+        "amount": g(60),
+        "temperature": {"value": 65, "unit": "celsius"},
+        "note": "steamed",
+    }
+    ice, other, hollow = recipe(additions=[{"type": "ice"}, milk, {}]).additions
+    assert (ice.kind, ice.type, ice.amount) == ("ice", "ice", None)
+    assert other.kind == "other"
+    assert other.type == "milk"
+    assert other.amount == Measurement(unit="gram", value=60)
+    assert other.temperature == Measurement(unit="celsius", value=65)
+    assert other.note == "steamed"
+    assert (hollow.kind, hollow.type, hollow.note) == ("other", None, None)
 
 
 def test_a_measurement_in_a_unit_outside_the_units_vocabulary_reads_as_absent() -> None:
@@ -158,11 +239,388 @@ def test_pour_delta_across_non_pour_steps_and_unit_changes() -> None:
     assert deltas[4].value == pytest.approx(8 - 150 / GRAMS_PER_OUNCE)  # unrounded
     assert deltas[5] is None  # a decrease is no pour...
     assert deltas[6] == Measurement(unit="ounce", value=2)  # ...but it moved the baseline
-    assert deltas[7] is None  # mass to volume does not compare...
-    assert deltas[8] == Measurement(unit="milliliter", value=50)  # ...and still moved it
+    assert deltas[7] is not None and deltas[7].unit == "milliliter"
+    assert deltas[7].value == pytest.approx(300 - 9 * GRAMS_PER_OUNCE)  # 1 mL counts as 1 g
+    assert deltas[8] == Measurement(unit="milliliter", value=50)
     assert len(r.steps) == 9
     assert [s.text for s in r.steps[:4]] == ["Bloom", "", "Pour to 150", ""]
     assert r.steps[1].kind == "wait" and r.steps[1].at_s == 45 and r.steps[2].kind is None
+
+
+def test_targets_by_mass_and_by_volume_count_on_one_scale() -> None:
+    r = recipe(
+        coffee=g(15),
+        water=ml(225),
+        ratio=15,
+        steps=[
+            {"kind": "bloom", "at_s": 0, "to_water": g(45)},
+            {"at_s": 45, "to_water": ml(225)},
+            {"at_s": 90, "to_water": g(300)},
+        ],
+    )
+    assert [s.pour_delta for s in r.steps] == [
+        Measurement(unit="gram", value=45),
+        Measurement(unit="milliliter", value=180),
+        Measurement(unit="gram", value=75),
+    ]
+    assert r.steps[1].to_water == Measurement(unit="milliliter", value=225)
+
+
+def test_a_target_in_a_unit_that_is_no_quantity_of_water_still_moves_the_baseline() -> None:
+    celsius = [{"value": n, "unit": "celsius"} for n in (200, 300)]
+    r = recipe(steps=[{"to_water": g(60)}, {"to_water": celsius[0]}, {"to_water": celsius[1]}])
+    assert [s.pour_delta for s in r.steps] == [
+        Measurement(unit="gram", value=60),
+        None,
+        Measurement(unit="celsius", value=100),
+    ]
+
+
+# -- a mass, brew water or a pressure at or below 0 -------------------------------
+
+
+def test_a_target_of_0_keeps_its_step_in_place_and_takes_no_pour() -> None:
+    bloom, pour = recipe(
+        coffee=g(15),
+        water=g(250),
+        steps=[
+            {"kind": "bloom", "at_s": 0, "to_water": g(0), "instruction": "wet the bed"},
+            {"at_s": 45, "to_water": g(250)},
+        ],
+    ).steps
+    assert bloom == NormalizedStep(
+        kind="bloom", at_s=0, to_water=None, pour_delta=None, text="wet the bed"
+    )
+    assert pour.pour_delta == Measurement(unit="gram", value=250)
+
+
+def test_a_0_after_a_pour_does_not_move_the_baseline_the_next_pour_counts_from() -> None:
+    steps = recipe(
+        coffee=g(15),
+        water=g(250),
+        steps=[
+            {"kind": "bloom", "at_s": 0, "to_water": g(50)},
+            {"at_s": 30, "to_water": g(0)},
+            {"at_s": 60, "to_water": g(250)},
+        ],
+    ).steps
+    assert [s.pour_delta for s in steps] == [
+        Measurement(unit="gram", value=50),
+        None,
+        Measurement(unit="gram", value=200),
+    ]
+
+
+def test_a_target_below_0_and_a_window_with_one_bound_at_0_are_absent_whole() -> None:
+    steps = recipe(
+        steps=[
+            {"to_water": g(-10)},
+            {"to_water": {"min": 0, "max": 50, "unit": "gram"}},
+            {"to_water": {"min": 40, "max": 0, "unit": "milliliter"}},
+        ]
+    ).steps
+    assert [s.to_water for s in steps] == [None, None, None]
+
+
+def test_a_dose_the_water_a_yield_and_a_pressure_at_or_below_0_read_as_absent() -> None:
+    r = recipe(
+        coffee=g(0),
+        water=g(-250),
+        pressure={"value": 0, "unit": "bar"},
+        **{"yield": {"min": 0, "max": 40, "unit": "gram"}},
+    )
+    assert (r.coffee, r.water, r.yield_, r.pressure, r.ratio) == (None, None, None, None, None)
+
+
+def test_water_of_0_beside_a_stated_ratio_leaves_the_ratio_to_give_the_water() -> None:
+    r = recipe(coffee=g(15), water=g(0), ratio=16)
+    assert r.ratio == 16
+    assert r.water == Measurement(unit="gram", value=240)
+
+
+def test_an_unrecognized_basis_is_derived_from_the_quantities_a_reader_takes() -> None:
+    assert recipe(basis="cup", coffee=g(18), water=g(0), **{"yield": g(36)}).is_espresso is True
+    assert recipe(basis="cup", coffee=g(18), **{"yield": g(0)}).is_espresso is False
+
+
+def test_an_addition_s_amount_and_the_cup_a_tasting_weighed_at_0_read_as_absent() -> None:
+    ice = {"type": "ice", "amount": g(0), "temperature": {"value": 0, "unit": "celsius"}}
+    n = normalize(
+        {
+            "coffeejson": "1.0",
+            "recipes": [{"title": "x", "coffee": g(15), "water": g(250), "additions": [ice]}],
+            "tastings": [{"measured": {"tds": 1.35, "yield": g(0)}}],
+        }
+    )
+    assert n.recipes[0].additions == (
+        NormalizedAddition(
+            kind="ice",
+            type="ice",
+            amount=None,
+            temperature=Measurement(unit="celsius", value=0),
+            note=None,
+        ),
+    )
+    assert n.tastings[0].measured == NormalizedMeasured(tds=1.35, yield_=None)
+
+
+def test_a_temperature_and_an_altitude_at_or_below_0_are_read_as_written() -> None:
+    n = normalize(
+        {
+            "coffeejson": "1.0",
+            "beans": [
+                {
+                    "name": "Sea level",
+                    "origin": {
+                        "items": [
+                            {"altitude": {"value": 0, "unit": "meter"}},
+                            {"altitude": {"min": -5, "max": 10, "unit": "meter"}},
+                        ]
+                    },
+                }
+            ],
+            "recipes": [
+                {
+                    "title": "Cold drip",
+                    "coffee": g(40),
+                    "water": g(500),
+                    "water_temp": {"value": -2, "unit": "celsius"},
+                }
+            ],
+        }
+    )
+    assert n.recipes[0].water_temp == Measurement(unit="celsius", value=-2)
+    assert [item.altitude for item in n.beans[0].origin_items] == [
+        Measurement(unit="meter", value=0),
+        Measurement(unit="meter", min=-5, max=10),
+    ]
+
+
+# -- a value beside a window -----------------------------------------------------
+
+
+def test_the_bounds_beside_a_value_are_not_read() -> None:
+    r = recipe(
+        coffee={"value": 15, "min": 14, "max": 16, "unit": "gram"},
+        water=g(250),
+        water_temp={"value": 93, "min": 92, "unit": "celsius"},
+    )
+    assert r.coffee == Measurement(unit="gram", value=15)
+    assert r.water_temp == Measurement(unit="celsius", value=93)
+
+
+def test_a_bound_at_or_below_0_beside_a_value_leaves_the_value_standing() -> None:
+    r = recipe(
+        coffee={"value": 15, "min": 0, "unit": "gram"},
+        water=g(250),
+        pressure={"value": 9, "min": -1, "max": 10, "unit": "bar"},
+        steps=[{"at_s": 0, "to_water": {"value": 250, "min": 0, "max": 300, "unit": "gram"}}],
+    )
+    assert r.coffee == Measurement(unit="gram", value=15)
+    assert r.pressure == Measurement(unit="bar", value=9)
+    assert r.steps[0].to_water == Measurement(unit="gram", value=250)
+    assert r.steps[0].pour_delta == Measurement(unit="gram", value=250)
+
+
+def test_a_value_of_the_wrong_type_is_ignored_first_so_the_window_beside_it_stands() -> None:
+    r = recipe(coffee={"value": "15", "min": 14, "max": 16, "unit": "gram"}, water=g(250))
+    assert r.coffee == Measurement(unit="gram", min=14, max=16)
+
+
+def test_a_value_at_0_beside_a_window_above_it_is_absent_whole() -> None:
+    assert recipe(coffee={"value": 0, "min": 14, "max": 16, "unit": "gram"}).coffee is None
+
+
+# -- a number in a grind's setting ------------------------------------------------
+
+
+def setting(value: object) -> str | None:
+    grind = recipe(grind={"setting": value}).grind
+    assert grind is not None
+    return grind.setting
+
+
+@pytest.mark.parametrize(
+    ("number", "text"),
+    [
+        (22, "22"),
+        (22.0, "22"),
+        (6.5, "6.5"),
+        (100.0, "100"),
+        (0.1, "0.1"),
+        (-3.5, "-3.5"),
+        (0, "0"),
+        (-0.0, "0"),
+        (1e16, "10000000000000000"),
+        (10**16, "10000000000000000"),
+        (1e21, "1000000000000000000000"),
+        (-1.5e21, "-1500000000000000000000"),
+        (1e-7, "0.0000001"),
+        (1.25e-7, "0.000000125"),
+        (2**53 + 1, "9007199254740992"),
+        (12345678901234567890, "12345678901234567000"),
+    ],
+)
+def test_a_number_in_a_setting_reads_as_its_shortest_plain_decimal(
+    number: float, text: str
+) -> None:
+    assert setting(number) == text
+    assert float(text) == float(number)
+
+
+def test_a_setting_of_text_stays_as_written_and_no_other_type_is_a_setting() -> None:
+    assert setting("22 clicks") == "22 clicks"
+    assert setting("22.0") == "22.0"
+    for other in (True, None, [22], {"clicks": 22}, float("inf"), float("nan")):
+        assert setting(other) is None
+
+
+def test_a_setting_s_text_does_not_depend_on_the_caller_s_decimal_context() -> None:
+    with decimal.localcontext() as context:
+        context.prec = 3
+        assert setting(12345.678) == "12345.678"
+        assert setting(1e21) == "1000000000000000000000"
+
+
+def test_a_setting_past_the_double_range_is_no_number_and_never_raises() -> None:
+    # `str()` of an integer past 4300 digits raises, so the number is read first.
+    for huge in (10**400, -(10**400), 10**5000):
+        assert setting(huge) is None
+
+
+# -- a member of the wrong type on an origin item -----------------------------------
+
+
+def origin_item(**members: Any) -> NormalizedOriginItem:
+    bean = {"name": "Guji", "origin": {"items": [{"country": "ET", **members}]}}
+    return normalize({"coffeejson": "1.0", "beans": [bean]}).beans[0].origin_items[0]
+
+
+def test_a_string_in_producers_and_a_number_in_altitude_read_as_absent() -> None:
+    item = origin_item(producers="Tesfaye Bekele", altitude=1950, region="Guji")
+    assert item.producers == ()
+    assert item.altitude is None
+    assert (item.country, item.region) == ("ET", "Guji")
+
+
+# -- text that is empty or blank ---------------------------------------------------
+
+
+BLANKS = ["", " ", "\n", "\t\u00a0\u3000\ufeff"]
+
+
+def blank_id(blank: str) -> str:
+    return blank.encode("unicode_escape").decode() or "empty"
+
+
+@pytest.mark.parametrize("blank", BLANKS, ids=blank_id)
+def test_human_text_that_is_empty_or_blank_reads_as_absent(blank: str) -> None:
+    party = {"name": "Ana", "role": blank}
+    doc = {
+        "coffeejson": "1.3",
+        "beans": [
+            {
+                "name": blank,
+                "drying_method": blank,
+                "description": blank,
+                "varietals": [blank, "Gesha"],
+                "roaster_notes": [blank, "Bergamot"],
+                "origin": {
+                    "items": [
+                        {
+                            "name": blank,
+                            "region": blank,
+                            "harvest_time": blank,
+                            "varietals": [blank],
+                            "producers": [party],
+                        }
+                    ]
+                },
+            }
+        ],
+        "recipes": [
+            {
+                "id": "r",
+                "coffee": g(15),
+                "notes": blank,
+                "description": blank,
+                "author": party,
+                "grind": {"setting": blank},
+                "filter": {"material": "paper", "label": blank},
+                "additions": [{"type": blank, "note": blank}],
+                "steps": [{"label": blank, "instruction": "Pour"}, {"instruction": blank}],
+            }
+        ],
+        "tastings": [{"note": blank, "descriptors": [blank, "plum"]}],
+        "generator": {"name": "Bench", "version": blank},
+    }
+    n = normalize(doc)
+    bean, r, tasting = n.beans[0], n.recipes[0], n.tastings[0]
+    item = bean.origin_items[0]
+    assert (bean.name, bean.drying_method, bean.description) == (None, None, None)
+    assert (bean.varietals, bean.roaster_notes) == (("Gesha",), ("Bergamot",))
+    assert (item.name, item.region, item.harvest_time, item.varietals) == (None, None, None, ())
+    assert item.producers[0].role is None
+    assert (r.notes, r.description) == (None, None)
+    assert r.author is not None and r.author.role is None
+    assert r.grind is not None and r.grind.setting is None
+    assert r.filter == NormalizedFilter(material="paper", label=None)
+    assert (r.additions[0].type, r.additions[0].note) == (None, None)
+    assert [step.text for step in r.steps] == ["Pour", ""]
+    assert (tasting.note, tasting.descriptors) == (None, ("plum",))
+    assert n.generator is not None and n.generator.version is None
+
+
+@pytest.mark.parametrize("blank", BLANKS, ids=blank_id)
+def test_a_generator_of_a_blank_name_is_absent(blank: str) -> None:
+    assert normalize({"generator": {"name": blank, "version": "1"}}).generator is None
+
+
+@pytest.mark.parametrize("blank", BLANKS, ids=blank_id)
+def test_a_blank_gear_name_falls_back_to_the_next_one(blank: str) -> None:
+    custom = {"id": "custom", "brand": blank, "model": "Mill", "variant": blank}
+    assert gear_label(custom) == "Mill"
+    assert gear_label({"id": "custom", "label": "One", "variant": blank}) == "One"
+    assert gear_label({"id": "custom", "brand": blank, "model": blank}) == ""
+
+
+def test_text_with_a_character_that_is_not_whitespace_keeps_its_spaces() -> None:
+    r = recipe(notes=" Stir ", steps=[{"label": " Bloom ", "instruction": "Pour"}])
+    assert (r.notes, r.steps[0].text) == (" Stir ", " Bloom ")
+    assert gear_label({"id": "custom", "label": " One "}) == " One "
+
+
+# -- a title that is empty or blank -----------------------------------------------
+
+
+def title(**members: Any) -> str | None:
+    doc = {"coffeejson": "1.0", "recipes": [{"coffee": g(15), **members}]}
+    return normalize(doc).recipes[0].title
+
+
+@pytest.mark.parametrize(
+    "blank",
+    ["", " ", "\n", "\t\u00a0\u3000\ufeff"],
+    ids=lambda t: t.encode("unicode_escape").decode() or "empty",
+)
+def test_a_title_that_is_empty_or_blank_reads_as_none(blank: str) -> None:
+    assert title(title=blank) is None
+
+
+def test_a_title_of_another_type_and_no_title_read_the_same_way() -> None:
+    for other in (5, None, ["Sunday V60"]):
+        assert title(title=other) is None
+    assert title() is None
+
+
+def test_a_title_with_text_keeps_the_space_around_it() -> None:
+    assert title(title=" Sunday V60 ") == " Sunday V60 "
+
+
+def test_a_title_is_blank_by_the_schema_s_whitespace_and_not_by_python_s() -> None:
+    # `str.strip()` and `str.isspace()` count U+001C and U+0085 as space; `\S` does not.
+    for text in ("\u001c", "\u0085", "\u200b"):
+        assert title(title=text) == text
 
 
 # -- extraction yield -------------------------------------------------------------
@@ -206,6 +664,27 @@ def test_extraction_yield_needs_all_three_inputs() -> None:
     assert normalize(no_recipe).tastings[0].extraction_yield is None
     zero_tds = tasting_doc({"coffee": g(15), "yield": g(36)}, {"measured": {"tds": 0}})
     assert normalize(zero_tds).tastings[0].extraction_yield is None
+
+
+@pytest.mark.parametrize(
+    "weighed",
+    [g(0), {"value": 36, "unit": "g"}, ml(36), "40 g", None, {}],
+    ids=["zero", "unknown-unit", "volume", "text", "null", "hollow"],
+)
+def test_a_weighed_yield_that_cannot_be_used_gives_no_extraction_yield(weighed: object) -> None:
+    doc = tasting_doc(
+        {"basis": "yield", "coffee": g(18), "yield": g(36)},
+        {"measured": {"tds": 9, "yield": weighed}},
+    )
+    assert normalize(doc).tastings[0].extraction_yield is None
+
+
+@pytest.mark.parametrize("measured", [{"tds": 9}, {"tds": 9, "yeild": g(30)}])
+def test_the_recipe_s_yield_stands_in_where_measured_has_no_yield(
+    measured: dict[str, Any],
+) -> None:
+    doc = tasting_doc({"basis": "yield", "coffee": g(18), "yield": g(36)}, {"measured": measured})
+    assert normalize(doc).tastings[0].extraction_yield == pytest.approx(18.0)
 
 
 # -- association ------------------------------------------------------------------
@@ -290,6 +769,21 @@ def test_a_date_naming_no_real_day_projects_to_none(day: object, projected: str 
     assert n.recipes[0].date_published == projected
 
 
+def test_a_brew_time_window_keeps_its_bounds_and_is_no_finish_time() -> None:
+    shot = recipe(finish_window_s={"min": 25, "max": 30})
+    assert shot.finish_window_s == NormalizedFinishWindow(min=25, max=30)
+    assert shot.finish_s is None
+    ceiling = recipe(finish_window_s={"max": 180}).finish_window_s
+    assert ceiling == NormalizedFinishWindow(min=None, max=180)
+    both = recipe(finish_s=27, finish_window_s={"min": 25, "max": 30})
+    assert (both.finish_s, both.finish_window_s) == (27, NormalizedFinishWindow(min=25, max=30))
+
+
+@pytest.mark.parametrize("value", [None, {}, {"min": "25"}, [], 25, "25-30"])
+def test_a_window_that_states_no_bound_is_absent(value: object) -> None:
+    assert recipe(finish_window_s=value).finish_window_s is None
+
+
 def test_a_hollow_filter_projects_to_none() -> None:
     assert recipe(filter={}).filter is None
     assert recipe(filter={"material": ""}).filter is None
@@ -347,6 +841,15 @@ def test_gear_label_honors_custom_and_label() -> None:
     assert gear_label("hario-v60") == ""
     grind = recipe(grind={"grinder": {"id": "custom", "label": "Hand mill"}, "setting": "12"}).grind
     assert grind is not None and grind.grinder_label == "Hand mill" and grind.setting == "12"
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\u3000\n"])
+def test_a_blank_label_states_nothing(blank: str) -> None:
+    assert gear_label({"id": "custom", "label": blank}) == ""
+    assert gear_label({"id": "custom", "label": blank, "brand": "Acme", "model": "Mill"}) == (
+        "Acme Mill"
+    )
+    assert gear_label({"id": "not-registered", "label": blank}) == "not-registered"
 
 
 def test_bundled_labels_match_the_registry_with_aliases() -> None:
@@ -499,6 +1002,7 @@ def test_unit_conversion() -> None:
     assert convert_measurement(Measurement(unit="foot", value=6000), "metric") == Measurement(
         unit="meter", value=1828.8
     )
-    ml = Measurement(unit="milliliter", value=225)
-    assert convert_measurement(ml, "imperial") is ml
+    volume = Measurement(unit="milliliter", value=225)
+    for system in ("as-authored", "metric", "imperial"):
+        assert convert_measurement(volume, system) is volume
     assert convert_measurement(Measurement(unit="bar", value=9), "imperial").unit == "bar"

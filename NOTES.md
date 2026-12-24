@@ -1,7 +1,7 @@
 # Notes
 
 Decisions taken while building this package, one per line, with the reason.
-The specification checkout is at tag `1.3`, commit `1c2ae95`. "The reference"
+The specification checkout is at tag `1.4`, commit `4e684dd`. "The reference"
 below means `packages/core/src/` in it.
 
 ## Decisions
@@ -24,6 +24,8 @@ below means `packages/core/src/` in it.
 - An integer literal past Python's 4300-digit limit parses as a float, as every ECMAScript JSON parser reads it, instead of failing the parse.
 - Scanned-text parsing approximates the WHATWG URL parser rather than using `urllib.parse.urlsplit`: it trims C0 controls and spaces, drops tabs and newlines, applies RFC 3986's scheme grammar, requires a non-empty host free of forbidden code points for http(s), reads a backslash as a slash in the authority only, and parses the query with `parse_qsl` (the `URLSearchParams` rules). `urlsplit` accepts and rejects differently (for example `http:example.org`). It is more lenient than the WHATWG parser on hosts and ports: a malformed IPv4 or IPv6 literal, a bad percent sequence or a lone surrogate in the host, each `not_a_url` there, is accepted, and an invalid port on another scheme is `not_http`. The host is never read, so a payload behind such a host decodes.
 - `not_http`'s detail is the scheme with its colon (`javascript:`), as the reference reports `url.protocol`.
+- `check_envelope` counts a collection by the objects it holds, because the format has a consumer ignore an element that is not an object: `{"recipes": [17]}` is `empty_document`, as in the reference.
+- The details of `not_a_document` and `empty_document` are the reference's sentences, and a test reads them in its source. A link's payload that is not JSON carries the parser's message here, where the reference gives a link's `not_json` no detail.
 
 ### Validation
 
@@ -35,7 +37,9 @@ below means `packages/core/src/` in it.
 - ajv's wrapper errors for `if` (`failingKeyword`) and `propertyNames` are not synthesized, and `additionalProperties` is one issue per object rather than one per extra member; no `Fails on` token depends on these.
 - `gear_registry_issues` stands beside `validate(strict=True)` rather than inside it, because the authoring schema accepts `brand` beside a registered id and the reference keeps the lookup apart; `validate --strict` on the command line runs both, as the reference's command does. The registry is an optional argument, where the reference requires it, because this package holds its own copy.
 - The lookup's `Issue` has the keyword `registry`, the word the reference's command prints in that place.
+- `document_warnings` stands beside `validate` for the same reason, and its `Issue` has the keyword `warning`: the document is valid, so a caller that counts `validate`'s issues must not count these. The reference at this tag has the same, `documentWarnings`, and the two reader rules that came with it (water on a yield basis, an addition's `type`, `temperature` and `note`).
 - `load_schema()` returns a deep copy of a vendored schema, so callers can inspect it without mutating the validator's.
+- A warning's `path` is a tuple of member names and indices, as an issue's is, where the reference's is a JSON Pointer. The command line prints it as a pointer (RFC 6901), the form the specification's warning vectors state a place in, so a locale tag that holds `/` prints as `~1`.
 
 ### Normalize
 
@@ -46,9 +50,14 @@ below means `packages/core/src/` in it.
 - A boolean is not a number, an integer past 2^53 reads as the nearest double, and one beyond the double range counts as non-finite, matching the reference's `typeof v === "number" && Number.isFinite(v)`.
 - Extraction yield is computed in floats so an overflow is infinite and dropped, never an `OverflowError` from Python's exact integer division.
 - `GEAR_LABELS` is the registry's labels alone, not a map keyed by language as the reference's is; `gear_labels_for` gives the map for a reader's language, and `gear_label` takes it as the reference does.
-- `gear_labels_for("ja")` gives the registry's Japanese `names`, where the reference at this tag still answers with the labels, because the gear-registry chapter asks a consumer to show `names[<locale>].name` where the entry has one.
+- `gear_labels_for("ja")` gives the registry's Japanese `names`, as the reference at this tag does, because the gear-registry chapter asks a consumer to show `names[<locale>].name` where the entry has one.
 - The view keeps `brewer_label`, `grinder_label` and `basket_label` in the registry's labels, as the reference does; the document's Gear object is what a caller composes another language from.
 - `convert_measurement` (from `units.ts`) is included because unit conversion is a consumer MUST; formatting and labels are not.
+- The repairs the format names for a document that breaks a producer rule are made in the readers `normalize` calls: a quantity at or below 0, a number in `setting`, and text that is empty or blank. The reference makes the quantity and `setting` repairs in one pass over the raw recipe, because its JSON-LD export reads the same entity, and reads blank text where each member is read. This package has one reader of each member, and the specification's repair vectors hold both to one result.
+- A step's `to_water` is read by one reader for the view and for the falling-target warning, as in the reference, so a target of 0 is absent in both.
+- A number in `setting` is spelled from the digits of the float's shortest `repr`, with the exponent written out and `-0.0` as `0`, the plain decimal the specification asks for. The reference writes `String(n)`, which gives the same text from 1e-6 up to 1e21 and an exponent outside that range (`1e+21`, `1e-7`); no grinder's dial reaches either end. It does not go through `Decimal.normalize()`, which rounds to the caller's decimal context, and an integer is read as a number first, because `str()` of one past 4300 digits raises.
+- `normalize` takes no reader's locale. The reference's takes one and shows the matching `localizations` entry; the view here holds the document's own text.
+- `normalize` counts brew water in `milliliter` as 1 g to the milliliter, which format 1.4 defines: 15 g of coffee and 225 mL of water give a ratio of 15, a ratio of 16 stated beside them gives way to it, and the pour from a target of 45 g to one of 225 mL is 180 mL. The reference at this tag does the same. The conversion is a private function of its own and not a case of the mass conversion, because a dose, a yield and an addition pass through that one, and for them the format defines no conversion.
 
 ### Vocabularies
 
@@ -60,6 +69,7 @@ below means `packages/core/src/` in it.
 - Integral floats are written as integers and other floats as ECMAScript's `Number.prototype.toString` spells them, so a document with numbers up to 2^53 and no null member or member name that is a whole number (the reference keeps the first and orders the second first) encodes to the same plain payload as the reference encoder (all 13 plain scan vectors reproduce byte for byte); the reference does not compress. Past 2^53 an integer, or an integral float below 1e21, keeps every digit, where the reference writes the shortest round-trip form; `dumps` keeps Python's float spelling (`1.5e-07`), which is JSON.
 - A lone surrogate is written as a `\uXXXX` escape, as `JSON.stringify` does, so the output stays valid UTF-8; `NaN` and `Infinity` raise `ValueError`.
 - `encode_payload` raises `ValueError` past 8192 bytes of JSON, which the reference does not check, because such a link is rejected by every conformant consumer. `encode_payload` and `dumps` raise `ValueError`, not `RecursionError`, on a document nested too deeply to write.
+- `encode_payload` and `share_url` raise `TypeError` for a value with no `coffeejson` version, as the reference's `encodePayload` does, because every consumer rejects that link as `not_a_document`. `dumps` and `dump` write what they are given.
 - Every writer raises `TypeError` for an object key that is not a string, because `json.dumps` writes `1` as `"1"` and an object holding both would carry the key twice.
 - Compression uses zlib level 9, the smallest output, since the payload's length is the whole point of compressing.
 - `dumps` defaults to two-space indentation and a trailing newline (the File binding is read by people); `indent=None` gives compact output. `dump` writes UTF-8 bytes to a binary file so the encoding cannot be the caller's locale.
@@ -73,6 +83,7 @@ below means `packages/core/src/` in it.
 - `decode` treats input with a URL scheme as scanned text (the whole binding, scheme checks included) and anything else as a bare payload, since base64url never contains a colon.
 - `decode` leaves a bare payload untrimmed, because `str.strip()` also removes U+0085 and the no-break space, which the payload rule refuses.
 - `validate --strict` (authoring schema) and `encode --host` are here because a producer lints with the authoring schema and shares from its own domain.
+- An error's detail, a warning and the place of an issue are printed with each control character as a `\uXXXX` escape, because each can quote the file: a version, a locale tag, an id, a member name. The reference's command escapes the detail the same way, and quotes a member name that is not plain. A version outside MAJOR.MINOR is told how to write it, in the reference's words.
 
 ### Tests
 
@@ -80,31 +91,17 @@ below means `packages/core/src/` in it.
 - The missing-checkout rule is itself tested by running pytest in a subprocess against a nonexistent `COFFEEJSON_SPEC_DIR`.
 - CLI tests live in `test_transport.py`, beside the bindings the CLI exposes.
 - The authoring-schema line includes the strict-only and strict-accepted probes the spec repository's harness runs, not only the typo probe.
+- The repair vectors and the warning vectors are read from the specification checkout, one test for each vector. A repair vector's test also checks what the specification's harness checks of the vector itself: the authoring schema rejects its `document` unless the vector says it is conformant, and its `reads_as` is conformant unless the vector says otherwise.
+- Two tests read the README: every sample states `FORMAT_VERSION`, and the payload sample prints what its comments say.
 
 ## Run result
 
-All checks pass: `uv run pytest -q` reports 916 passed, 0 failed, 0 skipped
-on Python 3.15; `uv run ruff check .`, `uv run ruff format --check .`
-and `uv run mypy src` (strict) are clean.
+The measured result is the [Conformance](README.md#conformance) table of the
+README, and it is stated there only. `uv run ruff check .`,
+`uv run ruff format --check .` and `uv run mypy src` (strict) are clean.
 
-| Line (README § Conformance) | Pass / total |
-| --- | --- |
-| 1. valid fixtures validate | 50 / 50 |
-| 2. invalid fixtures fail on their declared `Fails on` token | 62 / 62 |
-| 2. invalid fixtures still decode (6 refused by the envelope with the right kind) | 62 / 62 |
-| 3. corpus documents validate | 91 / 91 |
-| 4. scan vectors | 43 / 43 |
-| 5. transport round trips (19 document vectors × plain, compressed, `share_url`) | 57 / 57 |
-| 6. byte-order-mark file | 1 / 1 |
-| 7. authoring schema accepts valid fixtures and corpus, minus 4 exempt | 137 / 137 |
-| 7. authoring schema rejects what the runtime accepts (typo probe + 4) | 5 / 5 |
-| 7. gear registry lookup reports nothing on the same documents | 137 / 137 |
-| 8. vendored data byte-identical | 3 / 3 |
-| 9. closed sets equal the schema's enums | 16 / 16 |
-| 10. normalize derivations | 75 / 75 |
+Limits of that result:
 
-Limits of this result:
-
-- The corpus holds 91 documents: `recipes/` at `1c2ae95` has 92 JSON files, one of which is `catalog.json`, the index the spec repository's own harness also excludes.
+- The corpus holds 91 documents: `recipes/` at `4e684dd` has 92 JSON files, one of which is `catalog.json`, the index the spec repository's own harness also excludes.
 - The suite passes on Python 3.10 through 3.15, and the `ci` workflow lists each; mypy checks the source against 3.10.
 - The vendored files and `LICENSE` are copies; the byte-identity tests keep them in step.

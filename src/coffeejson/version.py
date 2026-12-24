@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-FORMAT_VERSION: Final = "1.3"
+FORMAT_VERSION: Final = "1.4"
 """The version a document emitted by this build states."""
 
 SUPPORTED_MAJOR: Final = "1"

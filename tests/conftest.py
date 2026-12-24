@@ -63,6 +63,17 @@ CORPUS = required([p for p in json_files("recipes") if p.name != "catalog.json"]
 SCAN_VECTORS: list[dict[str, Any]] = load_json(
     SPEC_DIR / "fixtures" / "transport" / "scan-vectors.json"
 )["vectors"]
+REPAIR_VECTORS: list[dict[str, Any]] = load_json(
+    SPEC_DIR / "fixtures" / "repair" / "repair-vectors.json"
+)["vectors"]
+WARNING_VECTORS: list[dict[str, Any]] = load_json(
+    SPEC_DIR / "fixtures" / "warning" / "warning-vectors.json"
+)["vectors"]
+
+
+def pointer(path: Iterable[str | int]) -> str:
+    """An issue's path as the JSON Pointer (RFC 6901) the warning vectors state."""
+    return "".join("/" + str(s).replace("~", "~0").replace("/", "~1") for s in path)
 
 
 def declared_reasons(readme: str) -> dict[str, str]:

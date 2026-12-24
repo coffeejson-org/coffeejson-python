@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ._data import GEAR_REGISTRY_FILE, data_json
+from ._readers import present, string
 
 _ENTRIES: list[dict[str, Any]] = data_json(GEAR_REGISTRY_FILE)["gear"]
 
@@ -56,11 +57,6 @@ def _names_variant(text: str, variant: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-def _str_member(o: dict[str, Any], key: str) -> str | None:
-    v = o.get(key)
-    return v if isinstance(v, str) else None
-
-
 def gear_label(g: object, labels: Mapping[str, str] = GEAR_LABELS) -> str:
     """The display label for a Gear object straight off the wire, or ``""``.
 
@@ -72,11 +68,11 @@ def gear_label(g: object, labels: Mapping[str, str] = GEAR_LABELS) -> str:
     """
     if not isinstance(g, dict):
         return ""
-    gear_id = _str_member(g, "id") or ""
-    label = _str_member(g, "label") or None
-    brand_model = " ".join(s for s in (_str_member(g, "brand"), _str_member(g, "model")) if s)
+    gear_id = string(g.get("id")) or ""
+    label = present(g.get("label"))
+    brand_model = " ".join(s for s in (present(g.get("brand")), present(g.get("model"))) if s)
     known = labels.get(gear_id) if gear_id and gear_id != "custom" else None
-    variant = _str_member(g, "variant") or ""
+    variant = present(g.get("variant"))
     if known is None and label is not None:
         return f"{label} {variant}" if variant and not _names_variant(label, variant) else label
     # `custom` marks off-registry gear and is never a product name.

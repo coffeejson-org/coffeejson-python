@@ -86,6 +86,21 @@ def js_trim(s: str) -> str:
     return s.strip(_JS_WHITESPACE)
 
 
+def present(v: object) -> str | None:
+    """Text shown to a person. One that is empty or whitespace alone reads as
+    absent, and any other keeps its spaces:
+    https://coffeejson.org/docs/spec/07-versioning#repairs
+
+    Not for an ``id`` or a reference, which are compared exactly.
+    """
+    text = string(v)
+    return text if text is not None and js_trim(text) else None
+
+
+def present_arr(v: object) -> list[str]:
+    return [x for x in str_arr(v) if present(x) is not None]
+
+
 def party_name(v: object) -> str | None:
     """A party's display name; whitespace-only counts as absent."""
     if not is_obj(v):
@@ -112,8 +127,29 @@ def measurement(v: object) -> Measurement | None:
     if unit is None or unit not in _KNOWN_UNITS:
         return None
     value = num(v.get("value"))
+    # Beside a `value` the bounds are dropped here, not left to each caller:
+    # kept, a bound at 0 hid a value the author wrote.
+    if value is not None:
+        return Measurement(unit=unit, value=value)
     low = num(v.get("min"))
     high = num(v.get("max"))
-    if value is None and low is None and high is None:
+    if low is None and high is None:
         return None
-    return Measurement(unit=unit, value=value, min=low, max=high)
+    return Measurement(unit=unit, min=low, max=high)
+
+
+def positive_measurement(v: object) -> Measurement | None:
+    """A mass, a quantity of brew water or a pressure. One whose ``value``, or
+    with no ``value`` its ``min`` or ``max``, is 0 or below states nothing, so
+    the whole quantity reads as absent:
+    https://coffeejson.org/docs/spec/03-recipe#water-quantity
+
+    The view and the falling-target warning share this reader: apart, one target
+    of 0 would be absent in the view and too low in a warning. Not for a
+    temperature or an altitude, which can be 0 or below.
+    """
+    read = measurement(v)
+    if read is None:
+        return None
+    stated = (read.value, read.min, read.max)
+    return read if all(n is None or n > 0 for n in stated) else None

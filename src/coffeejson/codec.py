@@ -1,7 +1,7 @@
 """The share-URL and file bindings: decode, envelope check and encode.
 
 A decode reads the transport framing and the envelope and stops; it never reads
-inside a collection. A payload can decode cleanly and still be schema-invalid —
+inside a recipe or a bean. A payload can decode cleanly and still be schema-invalid —
 saying so is :func:`coffeejson.validate`'s job, and importing never depends on
 it (https://coffeejson.org/docs/integration-guide#consuming--the-import-checklist).
 """
@@ -45,7 +45,8 @@ implementation reports."""
 
 
 class DecodeError(ValueError):
-    """A decode failure, named by one of :data:`DECODE_ERROR_KINDS`."""
+    """A decode failure, named by one of :data:`DECODE_ERROR_KINDS`. ``detail``
+    says what was found, in prose that can change between releases."""
 
     kind: DecodeErrorKind
     detail: str | None
@@ -162,30 +163,33 @@ def check_envelope(value: object) -> dict[str, Any]:
     file, a paste. Same rules and same failure names as a decoded share link.
 
     Accepts a JSON object carrying a ``coffeejson`` version of the major this
-    build reads and at least one non-empty ``beans`` or ``recipes``, and returns
-    it unchanged. Nothing past that is read.
+    build reads and at least one object in ``beans`` or in ``recipes``, and
+    returns it unchanged. Nothing past that is read.
     """
     if not isinstance(value, dict):
-        _fail("not_a_document")
-    version = value.get("coffeejson")
+        _fail("not_a_document", "the JSON is not an object")
+    if "coffeejson" not in value:
+        _fail("not_a_document", 'no "coffeejson" member')
+    version = value["coffeejson"]
     if not isinstance(version, str):
-        _fail("not_a_document")
+        _fail("not_a_document", '"coffeejson" is not a string')
     # MAJOR.MINOR, no patch component and no leading zero on the major — the
     # wire grammar. A spelling outside it names no major to gate on.
     m = _VERSION.fullmatch(version)
     if m is None or m.group(1) != SUPPORTED_MAJOR:
         _fail("unsupported_version", version)
     # Absent and empty are one claim, and a tastings-only document is the same
-    # rejection. After the version gate on purpose: this build cannot judge a
-    # newer major's envelope.
+    # rejection. An element that is not an object is ignored and does not count,
+    # so a collection of nothing else is empty too. After the version gate on
+    # purpose: this build cannot judge a newer major's envelope.
     if not (_carries(value, "beans") or _carries(value, "recipes")):
-        _fail("empty_document")
+        _fail("empty_document", 'neither "beans" nor "recipes" is an array that holds an object')
     return value
 
 
 def _carries(doc: dict[str, Any], key: str) -> bool:
     item = doc.get(key)
-    return isinstance(item, list) and len(item) > 0
+    return isinstance(item, list) and any(isinstance(element, dict) for element in item)
 
 
 def decode_payload(raw: str) -> dict[str, Any]:
@@ -407,8 +411,14 @@ def encode_payload(doc: Any, *, compress: bool = False) -> str:
 
     Raises :class:`ValueError` when the JSON exceeds :data:`MAX_PAYLOAD_BYTES`,
     a link every conformant consumer rejects, or when the document is nested too
-    deeply to encode.
+    deeply to encode. Raises :class:`TypeError` for a value with no ``coffeejson``
+    version, such as what :func:`normalize` returns, for the same reason.
     """
+    if not isinstance(doc, dict) or not isinstance(doc.get("coffeejson"), str):
+        raise TypeError(
+            "a share payload carries a CoffeeJSON document, and this value has no "
+            "`coffeejson` version"
+        )
     try:
         text = _compact_json(_wire_copy(doc))
     except RecursionError:

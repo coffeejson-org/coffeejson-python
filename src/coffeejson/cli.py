@@ -10,7 +10,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ._document_warnings import document_warnings
 from .codec import (
+    _VERSION,
     DecodeError,
     _escape_lone_surrogates,
     decode_document_bytes,
@@ -20,7 +22,7 @@ from .codec import (
     share_url,
 )
 from .gear_registry import gear_registry_issues
-from .schema import validate
+from .schema import pointer_of, validate
 
 _HAS_SCHEME = re.compile(r"\s*[A-Za-z][A-Za-z0-9+.\-]*:")
 _DEEPEST_PRINTED = 500
@@ -49,9 +51,25 @@ def _read_document(path: str) -> dict[str, object]:
     return decode_document_bytes(Path(path).read_bytes())
 
 
+def _one_line(text: str) -> str:
+    # A reason, a warning and an issue's place can quote the file: a version, a
+    # locale tag, an id. A control character in one must not start a line or
+    # reach the terminal.
+    return "".join(
+        f"\\u{ord(c):04x}"
+        if ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F or ord(c) in (0x2028, 0x2029)
+        else c
+        for c in text
+    )
+
+
 def _report_decode_error(e: DecodeError) -> int:
-    detail = f" ({e.detail})" if e.detail else ""
-    print(f"error: {e.kind}{detail}", file=sys.stderr)
+    reason = e.detail
+    # The wire grammar is MAJOR.MINOR, and a version outside it names no major.
+    if e.kind == "unsupported_version" and reason is not None and not _VERSION.fullmatch(reason):
+        reason = f"{reason}: write the version as MAJOR.MINOR"
+    shown = f" ({_one_line(reason)})" if reason else ""
+    print(f"error: {e.kind}{shown}", file=sys.stderr)
     return 1
 
 
@@ -63,11 +81,18 @@ def _validate(args: argparse.Namespace) -> int:
     issues = validate(doc, strict=args.strict)
     if args.strict:
         issues += gear_registry_issues(doc)
+    # Not one line for each issue: two rules of the schema can find the same one.
+    lines: dict[str, None] = {}
     for issue in issues:
-        where = "/" + "/".join(str(s) for s in issue.path)
-        print(f"{where}: {issue.keyword}: {issue.message}")
-    if issues:
-        print(f"{args.file}: {len(issues)} issue(s)", file=sys.stderr)
+        where = _one_line("/" + "/".join(str(s) for s in issue.path))
+        lines[f"{where}: {issue.keyword}: {issue.message}"] = None
+    for line in lines:
+        print(line)
+    for warning in document_warnings(doc):
+        told = _one_line(f"{pointer_of(warning.path)}: {warning.message}")
+        print(f"{args.file}: warning: {told}", file=sys.stderr)
+    if lines:
+        print(f"{args.file}: {len(lines)} issue(s)", file=sys.stderr)
         return 1
     print(f"{args.file}: valid")
     return 0

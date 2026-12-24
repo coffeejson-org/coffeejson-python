@@ -18,7 +18,7 @@
       "items": {
         "$ref": "#/$defs/bean"
       },
-      "description": "Zero or more Beans. One element shares a single coffee; several form a catalog / lineup. There is no singular 'bean' key — a single coffee is an array of one. A blend is still ONE bean (origin.type 'blend' with multiple items), not multiple beans.",
+      "description": "Zero or more Beans. One element shares a single coffee; several form a catalog / lineup. There is no singular 'bean' key — a single coffee is an array of one. A blend is still ONE bean (origin.type 'blend'), not multiple beans.",
       "minItems": 1
     },
     "recipes": {
@@ -182,11 +182,11 @@
         },
         "water": {
           "$ref": "#/$defs/waterMeasurement",
-          "description": "Total brew water. Required on a water-basis recipe (`basis` \"water\" or absent); never on a yield-basis recipe. States mass or volume, whichever the source published — see the Water quantity definition for why no conversion is defined."
+          "description": "The brew water: what is poured over the coffee or loaded with it, whether or not all of it reaches the cup. Water used to rinse the filter or preheat the brewer is not counted. Required on a water-basis recipe (`basis` \"water\" or absent); never on a yield-basis recipe. States mass or volume, whichever the source published — see the Water quantity definition for how a reader counts a volume."
         },
         "yield": {
           "$ref": "#/$defs/massMeasurement",
-          "description": "Beverage mass out, in the cup. REQUIRED when `basis` is `yield`; optional otherwise."
+          "description": "Beverage mass out: what the brew produces, before any `additions` join it. REQUIRED when `basis` is `yield`; optional otherwise."
         },
         "ratio": {
           "type": "number",
@@ -228,7 +228,42 @@
         "finish_s": {
           "type": "number",
           "minimum": 0,
-          "description": "Seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time."
+          "description": "Seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time. One time; a source that prints a window states `finish_window_s`."
+        },
+        "finish_window_s": {
+          "type": "object",
+          "description": "The same moment as `finish_s`, stated as the window the source prints, in seconds from brew start — for espresso, the shot time as a window. Bare seconds, like every other duration in the format. At least one bound; \"no longer than 3:00\" states `max` alone. The source's statement, so `finish_s` beside it is a time the source prints too, never a midpoint.",
+          "anyOf": [
+            {
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "properties": {
+            "min": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Seconds from brew start before which the source does not expect the brew to finish."
+            },
+            "max": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Seconds from brew start by which the source expects the brew to have finished."
+            },
+            "ext": {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false
         },
         "lang": {
           "$ref": "#/$defs/langTag",
@@ -421,7 +456,7 @@
             },
             "yield": {
               "$ref": "#/$defs/massMeasurement",
-              "description": "Beverage mass actually weighed out of this brew — what reached the cup, read off a scale, as much an instrument reading as the tds beside it. Distinct from a recipe's `yield`, which is the mass the brew aimed at. A consumer deriving extraction yield prefers this value over the recipe's."
+              "description": "Beverage mass actually weighed out of this brew — what reached the cup, read off a scale, as much an instrument reading as the tds beside it. Distinct from a recipe's `yield`, which is the mass the brew aimed at. A consumer deriving extraction yield takes this value, and the recipe's only where this member is absent."
             },
             "ext": {
               "type": "object",
@@ -637,7 +672,7 @@
       "required": [
         "unit"
       ],
-      "description": "A quantity of brew water — the one input publishers state either by mass or by volume, since water is a liquid of known density. Same shape as a mass quantity (a single `value`, or a `min`/`max` window) with one extra unit. Values strictly positive. No conversion between mass and volume is defined: water's density varies with temperature (225 mL at 92 °C is ≈216.8 g, not 225 g), so a consumer that needs the other kind must apply its own model and must not present the result as the author's figure.",
+      "description": "A quantity of brew water — the one input publishers state either by mass or by volume. Same shape as a mass quantity (a single `value`, or a `min`/`max` window) with one extra unit. Values strictly positive. A reader counts 1 mL as 1 g. That is the format's nominal conversion, a convention and not a measurement: water is less dense when hot, and 225 mL at 92 °C weighs about 217 g. The document keeps the unit its source stated.",
       "anyOf": [
         {
           "required": [
@@ -686,7 +721,7 @@
             "ounce",
             "milliliter"
           ],
-          "description": "Canonical unit identifier: the mass units gram and ounce (avoirdupois — never a fluid ounce), or the volume unit milliliter. Water stated in fluid ounces is a volume: emit it as milliliter, never converted into a mass."
+          "description": "Canonical unit identifier: the mass units gram and ounce (avoirdupois — never a fluid ounce), or the volume unit milliliter. Water stated in fluid ounces is a volume: emit it as milliliter, never as a mass."
         },
         "ext": {
           "type": "object",
@@ -848,7 +883,7 @@
         },
         "label": {
           "type": "string",
-          "description": "The name to display. Required when id is \"custom\", and a producer writes it beside a registry id as well, so a consumer whose registry lacks the id still shows a name."
+          "description": "The name to display. Required when id is \"custom\", where it is never empty and never whitespace alone, and a producer writes it beside a registry id as well, so a consumer whose registry lacks the id still shows a name."
         },
         "ext": {
           "type": "object",
@@ -873,7 +908,14 @@
           "then": {
             "required": [
               "label"
-            ]
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
           }
         }
       ],
@@ -949,7 +991,7 @@
         },
         "to_water": {
           "$ref": "#/$defs/waterMeasurement",
-          "description": "Cumulative water in the cup by the end of this step (pour-type only): the scale's target reading. Same shape and units as the recipe's `water`, including volume — a source that states its total in milliliters states its pour targets the same way."
+          "description": "Cumulative brew water poured by the end of this step. On a scale zeroed with the coffee in the brewer and any ice in the server, it is the reading. It counts water in, never beverage out. A producer writes it on pour-type steps; a consumer schedules it on a step of any kind. Same shape and units as the recipe's `water`, including volume — a source that states its total in milliliters states its pour targets the same way."
         },
         "instruction": {
           "type": "string",
@@ -1236,7 +1278,7 @@
     },
     "origin": {
       "type": "object",
-      "description": "Where the coffee comes from: one item for a single origin, several for a blend (a blend is still ONE bean). Omit items when the components are not published — common for blends — and state type instead; an absent items means unknown, never none.",
+      "description": "Where the coffee comes from: one item for a single origin, several for a blend, or one when its components are not published apart (a blend is still ONE bean). Omit items when the components are not published — common for blends — and state type instead; an absent items means unknown, never none.",
       "properties": {
         "type": {
           "type": "string",
@@ -1244,7 +1286,7 @@
             "single",
             "blend"
           ],
-          "description": "Defaults to single for one item, blend for several. State it explicitly when items is absent, where it carries the only origin fact known."
+          "description": "A stated type stands whatever the item count. Absent or unrecognized: single for one item, blend for several. State it explicitly when items is absent, where it carries the only origin fact known."
         },
         "items": {
           "type": "array",

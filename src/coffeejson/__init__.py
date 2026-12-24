@@ -7,6 +7,7 @@ specifies.
 
 from __future__ import annotations
 
+from ._document_warnings import document_warnings
 from ._units import (
     Measurement,
     UnitSystem,
@@ -34,6 +35,7 @@ from .normalize import (
     NormalizedBean,
     NormalizedDoc,
     NormalizedFilter,
+    NormalizedFinishWindow,
     NormalizedGenerator,
     NormalizedGrind,
     NormalizedMeasured,
@@ -107,6 +109,7 @@ __all__ = [
     "NormalizedBean",
     "NormalizedDoc",
     "NormalizedFilter",
+    "NormalizedFinishWindow",
     "NormalizedGenerator",
     "NormalizedGrind",
     "NormalizedMeasured",
@@ -123,6 +126,7 @@ __all__ = [
     "decode_document_text",
     "decode_payload",
     "decode_scanned",
+    "document_warnings",
     "dump",
     "dumps",
     "encode_payload",

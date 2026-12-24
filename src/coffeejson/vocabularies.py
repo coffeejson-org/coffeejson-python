@@ -70,7 +70,8 @@ MASS_UNITS = _enum("massMeasurement", "unit")
 """Coffee dose and beverage yield."""
 
 WATER_UNITS = _enum("waterMeasurement", "unit")
-"""Brew water — a mass, or the volume a source published."""
+"""Brew water — a mass, or the volume a source published. A reader counts 1
+``milliliter`` as 1 gram."""
 
 TEMPERATURE_UNITS = _enum("tempMeasurement", "unit")
 """Water temperature."""

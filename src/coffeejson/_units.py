@@ -2,9 +2,9 @@
 
 Units travel as identifiers (``gram``, ``celsius``), never display symbols
 (https://coffeejson.org/docs/spec/06-vocabularies#units). Mass converts
-gram⇄ounce, temperature celsius⇄fahrenheit and altitude meter⇄foot;
-``milliliter`` and ``bar`` pass through, because water's density varies with
-temperature and pressure has one unit.
+gram⇄ounce, temperature celsius⇄fahrenheit and altitude meter⇄foot. Brew water
+in ``milliliter`` counts 1 mL as 1 g where a mass is needed, and is shown as
+written in every unit system; ``bar`` passes through as the one pressure unit.
 """
 
 from __future__ import annotations
@@ -23,7 +23,9 @@ UnitSystem = Literal["as-authored", "metric", "imperial"]
 @dataclass(frozen=True)
 class Measurement:
     """A quantity: a single ``value``, or a ``min``/``max`` window when the
-    source published one. At least one magnitude is present."""
+    source published one. At least one magnitude is present. As ``normalize``
+    reads one it holds one or the other: beside a ``value``, the bounds are
+    dropped."""
 
     unit: str
     value: float | None = None
@@ -63,6 +65,20 @@ def convert_mass_value(value: float, from_unit: str, to_unit: str) -> float | No
     if from_unit == "ounce" and to_unit == "gram":
         return value * GRAMS_PER_OUNCE
     return None
+
+
+def convert_water_value(value: float, from_unit: str, to_unit: str) -> float | None:
+    """Convert a magnitude of brew water, unrounded, counting 1 mL as 1 g: the
+    format's nominal conversion, for ``water`` and ``to_water`` and nothing else."""
+    # Not a branch of `convert_mass_value`, which also reads a dose, a yield and
+    # an addition: there a volume would then derive a ratio the format refuses.
+    if from_unit == to_unit:
+        return value
+
+    def as_mass(unit: str) -> str:
+        return "gram" if unit == "milliliter" else unit
+
+    return convert_mass_value(value, as_mass(from_unit), as_mass(to_unit))
 
 
 def _as_double(n: float) -> float:
